@@ -1,0 +1,8 @@
+{
+  "name": "Parallel 33",
+  "description": "An interactive 3D geographical exploration of Earth's continuous 32°N–34°N corridor centered on the 33rd parallel, featuring an orbital globe and live Google Maps Platform photorealistic 3D exploration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

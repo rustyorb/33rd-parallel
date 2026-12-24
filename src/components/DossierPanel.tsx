@@ -1,0 +1,418 @@
+import React, { useState } from 'react';
+import {
+  ArrowDownRight,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Eye,
+  MapPin,
+  Orbit,
+  PanelRightClose,
+  PanelRightOpen,
+  X,
+} from 'lucide-react';
+import {
+  CATEGORY_META,
+  PARALLEL_33_SITES,
+  ParallelSite,
+} from '../data/parallel33Sites';
+import { describeCorridorLocation } from '../data/worldCoastlines';
+import { LiveLocationIntel } from '../hooks/useLiveLocationIntel';
+import {
+  formatCoordPair,
+  formatElevation,
+  haversineKm,
+  offsetFrom33Km,
+  solarOffsetLabel,
+} from '../utils/geoMath';
+
+interface DossierPanelProps {
+  isAtOrbitalAltitude: boolean;
+  activeSite: ParallelSite | null;
+  freeCoord: { lat: number; lng: number; label?: string } | null;
+  intel: LiveLocationIntel;
+  tourActive: boolean;
+  visitedIds: string[];
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  onClose: () => void;
+  onFlyCloser: () => void;
+  onOpenStreetView: () => void;
+  onTriggerOrbit: () => void;
+  onNextStop: () => void;
+  onPrevStop: () => void;
+  onSelectNearbyPlace: (lat: number, lng: number, name: string) => void;
+}
+
+export const DossierPanel: React.FC<DossierPanelProps> = ({
+  isAtOrbitalAltitude,
+  activeSite,
+  freeCoord,
+  intel,
+  tourActive,
+  visitedIds,
+  collapsed,
+  onToggleCollapse,
+  onClose,
+  onFlyCloser,
+  onOpenStreetView,
+  onTriggerOrbit,
+  onNextStop,
+  onPrevStop,
+  onSelectNearbyPlace,
+}) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const lat = activeSite?.lat ?? freeCoord?.lat ?? null;
+  const lng = activeSite?.lng ?? freeCoord?.lng ?? null;
+
+  // Reset image error state when target changes
+  const targetKey = `${activeSite?.id ?? ''}:${lat?.toFixed(4) ?? ''}:${lng?.toFixed(4) ?? ''}`;
+  const [prevKey, setPrevKey] = useState(targetKey);
+  if (prevKey !== targetKey) {
+    setPrevKey(targetKey);
+    if (imgFailed) setImgFailed(false);
+  }
+
+  if (lat === null || lng === null) return null;
+
+  if (collapsed) {
+    return (
+      <button
+        onClick={onToggleCollapse}
+        className="fixed top-20 right-5 z-20 flex items-center gap-2 px-3.5 py-2 rounded-lg border border-white/15 bg-[#090d16]/95 text-xs font-medium text-[#ece8df] hover:border-[#d4a359]/60 transition-colors shadow-xl cursor-pointer"
+        title="Expand field dossier"
+      >
+        <PanelRightOpen className="w-4 h-4 text-[#e8b959]" />
+        <span className="max-w-[160px] truncate">
+          {activeSite ? activeSite.shortName : freeCoord?.label || 'Field Dossier'}
+        </span>
+      </button>
+    );
+  }
+
+  const offset = offsetFrom33Km(lat);
+  const sector = describeCorridorLocation(lat, lng);
+  const nextSite = activeSite
+    ? PARALLEL_33_SITES[activeSite.stopNumber % PARALLEL_33_SITES.length]
+    : null;
+  const distToNextKm =
+    activeSite && nextSite
+      ? Math.round(
+          haversineKm(activeSite.lat, activeSite.lng, nextSite.lat, nextSite.lng)
+        )
+      : null;
+
+  const photoUrl = !imgFailed ? intel.primaryPlace?.photoUrl : undefined;
+
+  return (
+    <aside
+      aria-label="Location Field Dossier"
+      className="fixed top-20 right-5 bottom-28 z-20 w-[min(410px,calc(100vw-2.5rem))] flex flex-col rounded-xl border border-white/12 bg-[#090d16]/95 shadow-2xl overflow-hidden"
+    >
+      {/* Dossier Header */}
+      <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-white/10">
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] font-mono-tabular text-[#e8b959]">
+            {activeSite ? (
+              <>
+                <span>
+                  Stop {String(activeSite.stopNumber).padStart(2, '0')} /{' '}
+                  {PARALLEL_33_SITES.length}
+                </span>
+                <span className="text-slate-600" aria-hidden="true">
+                  ·
+                </span>
+                <span style={{ color: CATEGORY_META[activeSite.category].color }}>
+                  {CATEGORY_META[activeSite.category].label}
+                </span>
+              </>
+            ) : (
+              <>
+                <span>Corridor Probe</span>
+                <span className="text-slate-600" aria-hidden="true">
+                  ·
+                </span>
+                <span className="text-slate-400">{sector.name}</span>
+              </>
+            )}
+          </div>
+          <h2 className="font-display text-2xl font-semibold leading-tight text-[#f7f2e8] text-balance">
+            {activeSite
+              ? activeSite.name
+              : freeCoord?.label || intel.primaryPlace?.displayName || sector.name}
+          </h2>
+          <p className="text-xs text-slate-400">
+            {activeSite
+              ? `${activeSite.region} · ${activeSite.country}`
+              : `${offset.label} · ${solarOffsetLabel(lng)}`}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            onClick={onToggleCollapse}
+            className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            title="Collapse panel"
+            aria-label="Collapse dossier"
+          >
+            <PanelRightClose className="w-4 h-4" />
+          </button>
+          {!tourActive && (
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              title="Close dossier"
+              aria-label="Close dossier"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Scrollable Body */}
+      <div className="flex-1 overflow-y-auto atlas-scroll px-5 py-4 space-y-5">
+        {/* Live Telemetry Strip (unboxed clean tabular grid) */}
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 pb-4 border-b border-white/8 text-xs">
+          <div>
+            <div className="text-[11px] text-slate-500">Coordinates</div>
+            <div className="font-mono-tabular text-[#ece8df] mt-0.5">
+              {formatCoordPair(lat, lng)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-slate-500">Parallel Offset</div>
+            <div className="font-mono-tabular text-[#e8b959] mt-0.5">
+              {offset.label}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-slate-500">
+              Live Google Elevation
+            </div>
+            <div className="font-mono-tabular text-[#ece8df] mt-0.5">
+              {intel.loading
+                ? 'Measuring...'
+                : intel.elevationMeters !== null
+                  ? formatElevation(intel.elevationMeters)
+                  : sector.typicalDepthOrElevation}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-slate-500">Street View</div>
+            <div className="mt-0.5">
+              {intel.loading ? (
+                <span className="text-slate-400">Scanning...</span>
+              ) : intel.streetViewAvailable ? (
+                <button
+                  onClick={onOpenStreetView}
+                  className="inline-flex items-center gap-1 text-[#5ec99a] hover:underline font-medium cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  Available nearby
+                </button>
+              ) : (
+                <span className="text-slate-500">No ground capture</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Live Google Maps Photo (when returned by Places API New) */}
+        {photoUrl && (
+          <figure className="space-y-1.5">
+            <div className="relative w-full aspect-[16/10] rounded-lg overflow-hidden bg-[#101726] border border-white/10">
+              <img
+                src={photoUrl}
+                alt={activeSite?.name ?? intel.primaryPlace?.displayName ?? 'Location view'}
+                referrerPolicy="no-referrer"
+                onError={() => setImgFailed(true)}
+                className="w-full h-full object-cover"
+              />
+            </div>
+            {intel.primaryPlace?.photoAttribution && (
+              <figcaption className="text-[11px] text-slate-500">
+                Google Maps imagery · {intel.primaryPlace.photoAttribution}
+              </figcaption>
+            )}
+          </figure>
+        )}
+
+        {/* Primary Action Bar */}
+        <div className="flex items-center gap-2">
+          {isAtOrbitalAltitude ? (
+            <button
+              onClick={onFlyCloser}
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#d4a359] text-[#090d14] text-xs font-semibold hover:bg-[#e5b86e] transition-colors cursor-pointer"
+            >
+              <ArrowDownRight className="w-4 h-4" />
+              Dive to 3D Surface
+            </button>
+          ) : (
+            <button
+              onClick={onTriggerOrbit}
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#d4a359] text-[#090d14] text-xs font-semibold hover:bg-[#e5b86e] transition-colors cursor-pointer"
+            >
+              <Orbit className="w-4 h-4" />
+              Orbit Landmark 360°
+            </button>
+          )}
+
+          {intel.streetViewAvailable && (
+            <button
+              onClick={onOpenStreetView}
+              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-white/15 bg-white/5 text-xs font-medium text-[#ece8df] hover:border-[#5ec99a]/60 hover:text-[#5ec99a] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              Street View
+            </button>
+          )}
+        </div>
+
+        {/* Curated Anomaly Editorial Narrative */}
+        {activeSite ? (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-lg bg-white/[0.03] border border-white/8">
+              <div className="text-[11px] text-[#e8b959] font-medium mb-1">
+                What is that doing there?
+              </div>
+              <p className="text-sm leading-relaxed text-[#f4efe4] font-medium">
+                {activeSite.wtfHook}
+              </p>
+            </div>
+
+            <div className="space-y-2.5 text-[13.5px] leading-relaxed text-slate-300">
+              <p>{activeSite.summary}</p>
+              <p className="text-slate-400">{activeSite.significance}</p>
+            </div>
+
+            {/* Key Facts */}
+            <div className="grid grid-cols-3 gap-3 pt-3 border-t border-white/8">
+              {activeSite.facts.map((fact) => (
+                <div key={fact.label}>
+                  <div className="text-[11px] text-slate-500">{fact.label}</div>
+                  <div className="text-xs font-medium text-[#ece8df] mt-0.5 leading-snug">
+                    {fact.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          /* Free-Clicked Corridor Sector Context */
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <div className="text-xs font-medium text-[#e8b959]">
+                Corridor Geography · {sector.name}
+              </div>
+              <p className="text-[13.5px] leading-relaxed text-slate-300">
+                {sector.summary}
+              </p>
+            </div>
+
+            {intel.primaryPlace?.formattedAddress && (
+              <div className="text-xs text-slate-400 pt-2 border-t border-white/8">
+                <span className="text-slate-500">Nearest Mapped Place: </span>
+                <span className="text-[#ece8df]">
+                  {intel.primaryPlace.displayName}
+                </span>{' '}
+                — {intel.primaryPlace.formattedAddress}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Live Google Maps Places API (New) Discoveries */}
+        {(intel.primaryPlace?.googleMapsURI || intel.nearbyPlaces.length > 0) && (
+          <div className="pt-3 border-t border-white/8 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-400">
+                Live Google Maps Data
+              </span>
+              {intel.primaryPlace?.googleMapsURI && (
+                <a
+                  href={intel.primaryPlace.googleMapsURI}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] text-[#e8b959] hover:underline"
+                >
+                  Open in Google Maps
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+
+            {intel.nearbyPlaces.length > 0 && (
+              <div className="space-y-1.5">
+                {intel.nearbyPlaces.slice(0, 3).map((place) => (
+                  <button
+                    key={place.id}
+                    onClick={() => {
+                      if (place.lat !== undefined && place.lng !== undefined) {
+                        onSelectNearbyPlace(
+                          place.lat,
+                          place.lng,
+                          place.displayName
+                        );
+                      }
+                    }}
+                    disabled={place.lat === undefined || place.lng === undefined}
+                    className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white/[0.025] hover:bg-white/[0.06] border border-white/6 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-[#ece8df] truncate">
+                        {place.displayName}
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate">
+                        {[
+                          place.primaryType,
+                          place.rating ? `${place.rating.toFixed(1)} ★` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || place.formattedAddress}
+                      </div>
+                    </div>
+                    <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Tour / Sequence Navigation Footer */}
+      {activeSite && (
+        <div className="px-5 py-3 border-t border-white/10 bg-[#070a10]/90 flex items-center justify-between gap-3">
+          <button
+            onClick={onPrevStop}
+            className="flex items-center gap-1 px-3 py-1.5 rounded-md border border-white/12 text-xs text-slate-300 hover:text-white hover:border-white/25 transition-colors cursor-pointer"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            Previous
+          </button>
+
+          <div className="text-center min-w-0">
+            <div className="text-[11px] font-mono-tabular text-slate-400">
+              {visitedIds.length}/{PARALLEL_33_SITES.length} explored
+            </div>
+            {nextSite && distToNextKm !== null && (
+              <div className="text-[10px] text-slate-500 truncate">
+                Next: {nextSite.shortName} ({distToNextKm.toLocaleString()} km E)
+              </div>
+            )}
+          </div>
+
+          <button
+            onClick={onNextStop}
+            className="flex items-center gap-1 px-3.5 py-1.5 rounded-md bg-[#d4a359] text-[#090d14] text-xs font-semibold hover:bg-[#e5b86e] transition-colors cursor-pointer"
+          >
+            Next Stop
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+    </aside>
+  );
+};
