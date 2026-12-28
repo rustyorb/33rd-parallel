@@ -146,7 +146,7 @@ const LineRow: React.FC<{
 
 export const LodestonePanel: React.FC<LodestonePanelProps> = ({
   shownSites,
-  activeSite,
+  activeSite: chosenSite,
   line,
   playingId,
   hitIndex,
@@ -164,6 +164,12 @@ export const LodestonePanel: React.FC<LodestonePanelProps> = ({
   const sites = wholeAtlas ? ALL_ATLAS_SITES : shownSites;
 
   useEffect(() => setTab(initialTab), [initialTab]);
+
+  // Showing a line closes the site on the globe; its list of lines stays open here.
+  const [activeSite, setActiveSite] = useState(chosenSite);
+  useEffect(() => {
+    if (chosenSite) setActiveSite(chosenSite);
+  }, [chosenSite]);
 
   const strongest = useMemo(
     () => (tab === 'strongest' ? findStrongestLines(sites, width, 24) : []),
