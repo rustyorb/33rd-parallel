@@ -19,6 +19,7 @@ import {
 } from '@vis.gl/react-google-maps/3d';
 import {
   Check,
+  CircleDot,
   Compass,
   Eye,
   EyeOff,
@@ -30,17 +31,20 @@ import {
   Plus,
   RotateCcw,
 } from 'lucide-react';
+import { HAS_GOOGLE } from '../config';
 import {
   ALL_ATLAS_SITES,
   CIRCUIT_LIST,
   CIRCUITS,
 } from '../data/circuitsRegistry';
+import type { GlobeCamera, GlobeEngine } from '../globe/GlobeEngine';
 import {
   AtlasSite,
   CATEGORY_META,
   CircuitId,
   CircuitMeta,
 } from '../types/atlas';
+import { AtlasLine, pointOnLine, toLatLng } from '../utils/alignments';
 import {
   CORRIDOR_MASK_TILES_2D,
   CORRIDOR_MASK_TILES_3D,
@@ -55,8 +59,11 @@ import {
   formatDecimalCoords,
   isInsideBand,
 } from '../utils/geoMath';
+import { dawnDusk } from '../utils/sun';
+import { ORBIT_SCALE, ObsidianGlobe } from './ObsidianGlobe';
 
-export type SurfaceRenderMode = '3d' | '2d' | 'streetview';
+/** 'orb' is the app's own globe; the rest are drawn by Google and need a key. */
+export type SurfaceRenderMode = 'orb' | '3d' | '2d' | 'streetview';
 
 export type CameraCommand =
   | { seq: number; kind: 'orbital'; lng: number; lat?: number; range?: number }
@@ -88,7 +95,18 @@ interface SurfaceExplorerProps {
   onRequestOrbitalView: () => void;
   onCameraLngChange?: (lng: number) => void;
   onCameraRangeChange?: (range: number) => void;
+  /** A great circle found by the Lodestone, drawn over whichever view is open. */
+  line: AtlasLine | null;
+  lineHeadRef: React.RefObject<number | null>;
+  lineHitId: string | null;
+  sunDate: Date;
+  /** Sits under the toolbar in place of the vector legend. */
+  leftPanel: React.ReactNode;
 }
+
+const LINE_COLOR = '#fae6b3';
+const linePath = (line: AtlasLine) =>
+  Array.from({ length: 73 }, (_, i) => toLatLng(pointOnLine(line, i * 5)));
 
 const ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
 
@@ -166,6 +184,7 @@ const Map3DScene = React.memo<{
   hemisphereBucketLng: number;
   activeSiteId: string | null;
   freeCoord: { lat: number; lng: number; label?: string } | null;
+  line: AtlasLine | null;
   onSelectSite: (site: AtlasSite) => void;
   onCameraChanged: (ev: Map3DCameraChangedEvent) => void;
   onClick: (ev: Map3DClickEvent) => void;
@@ -184,12 +203,14 @@ const Map3DScene = React.memo<{
     hemisphereBucketLng,
     activeSiteId,
     freeCoord,
+    line,
     onSelectSite,
     onCameraChanged,
     onClick,
     onAnimationEnd,
     onError,
   }) => {
+    const foundPath = useMemo(() => line && linePath(line), [line]);
     const maskStyle = MASK_STYLE_BY_MODE[maskMode];
     const isBand33 = activeCircuit.restrictToBand33;
 
@@ -307,6 +328,18 @@ const Map3DScene = React.memo<{
           />
         ))}
 
+        {line && foundPath && (
+          <Polyline3D
+            key={line.id}
+            path={foundPath}
+            altitudeMode="CLAMP_TO_GROUND"
+            strokeColor={LINE_COLOR}
+            strokeWidth={5}
+            geodesic={true}
+            drawsOccludedSegments={false}
+          />
+        )}
+
         {/* Active Circuit + Overlaid GIS Stations */}
         {visibleSites.map(({ site, accentColor }) => (
           <AnomalyMarker3D
@@ -353,6 +386,7 @@ const Corridor2DOverlay: React.FC<{
   showArcs: boolean;
   maskMode: CorridorMaskMode;
   cameraCommand: CameraCommand | null;
+  line: AtlasLine | null;
 }> = ({
   activeCircuit,
   overlayCircuitIds,
@@ -360,6 +394,7 @@ const Corridor2DOverlay: React.FC<{
   showArcs,
   maskMode,
   cameraCommand,
+  line,
 }) => {
   const map = useMap();
   const mapsLib = useMapsLibrary('maps');
@@ -465,6 +500,20 @@ const Corridor2DOverlay: React.FC<{
       polylinesRef.current = [];
     };
   }, [map, mapsLib, activeCircuit, overlayCircuitIds, showArcs]);
+
+  useEffect(() => {
+    if (!map || !mapsLib || !line) return;
+    const polyline = new mapsLib.Polyline({
+      path: linePath(line),
+      strokeColor: LINE_COLOR,
+      strokeWeight: 4,
+      geodesic: true,
+      clickable: false,
+      zIndex: 6,
+      map,
+    });
+    return () => polyline.setMap(null);
+  }, [map, mapsLib, line]);
 
   // Draw 32°N–34°N corridor shroud polygons ONLY when Parallel 33 is active
   useEffect(() => {
@@ -576,7 +625,13 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
   onRequestOrbitalView,
   onCameraLngChange,
   onCameraRangeChange,
+  line,
+  lineHeadRef,
+  lineHitId,
+  sunDate,
+  leftPanel,
 }) => {
+  const engineRef = useRef<GlobeEngine | null>(null);
   const map3dRef = useRef<Map3DRef | null>(null);
   const [showLabels, setShowLabels] = useState(true);
   const [overlaysMenuOpen, setOverlaysMenuOpen] = useState(false);
@@ -586,13 +641,25 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
   const [map3dMountKey, setMap3dMountKey] = useState(0);
   const [hemisphereBucketLng, setHemisphereBucketLng] = useState<number>(-30);
 
-  const liveCameraRef = useRef({
-    lat: INITIAL_CENTER.lat,
-    lng: INITIAL_CENTER.lng,
-    range: ORBITAL_RANGE_METERS,
-    tilt: 24,
-    heading: 0,
-  });
+  const [firstCamera] = useState(() =>
+    renderMode === 'orb'
+      ? {
+          // Open on the line between night and day, wherever it is right now.
+          lat: 24,
+          lng: dawnDusk(BAND_CENTER_LAT, sunDate)!.dawnLng,
+          range: ORBITAL_RANGE_METERS * ORBIT_SCALE,
+          tilt: 0,
+          heading: 0,
+        }
+      : {
+          lat: INITIAL_CENTER.lat,
+          lng: INITIAL_CENTER.lng,
+          range: ORBITAL_RANGE_METERS,
+          tilt: 24,
+          heading: 0,
+        }
+  );
+  const liveCameraRef = useRef(firstCamera);
 
   const [hudCamera, setHudCamera] = useState(liveCameraRef.current);
   const hudThrottleRef = useRef<number | null>(null);
@@ -776,6 +843,24 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
   }, [renderMode, map3dError, cameraCommand]);
 
   const handleOrbitToggle = useCallback(() => {
+    if (renderMode === 'orb') {
+      const engine = engineRef.current;
+      if (!engine) return;
+      if (isOrbiting) {
+        engine.settle();
+      } else {
+        const cur = liveCameraRef.current;
+        const close = cur.range < 1_200_000;
+        engine.startOrbit({
+          lat: activeSite?.lat ?? freeCoord?.lat ?? cur.lat,
+          lng: activeSite?.lng ?? freeCoord?.lng ?? cur.lng,
+          range: close ? cur.range : 9_000,
+          tilt: 55,
+        });
+      }
+      setIsOrbiting(!isOrbiting);
+      return;
+    }
     const api = map3dRef.current;
     if (!api?.map3d) return;
 
@@ -811,7 +896,7 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
     } catch {
       setIsOrbiting(false);
     }
-  }, [isOrbiting, activeSite, freeCoord]);
+  }, [renderMode, isOrbiting, activeSite, freeCoord]);
 
   // Throttled camera listener so 60fps globe movement never causes React render storms
   const handleCameraChanged = useCallback(
@@ -842,6 +927,24 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
     [onCameraLngChange, onCameraRangeChange]
   );
 
+  const handleOrbCamera = useCallback(
+    (cam: GlobeCamera) => {
+      liveCameraRef.current = cam;
+      setHudCamera(cam);
+      onCameraLngChange?.(cam.lng);
+      onCameraRangeChange?.(cam.range);
+    },
+    [onCameraLngChange, onCameraRangeChange]
+  );
+
+  const handleOrbClick = useCallback(
+    (lat: number, lng: number) => {
+      if (activeCircuit.restrictToBand33 && !isInsideBand(lat)) return;
+      onSelectCoordinate(lat, lng, liveCameraRef.current.range > 450_000);
+    },
+    [activeCircuit.restrictToBand33, onSelectCoordinate]
+  );
+
   const handleMap3DClick = useCallback(
     (ev: Map3DClickEvent) => {
       const pos = ev.detail.position;
@@ -866,7 +969,12 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
   const snapBackIntoCorridor = useCallback(() => {
     const cur = liveCameraRef.current;
     const clampedLat = clampLatToBand(cur.lat);
-    if (renderMode === '3d' && map3dRef.current?.map3d) {
+    if (renderMode === 'orb') {
+      engineRef.current?.flyTo({
+        lat: clampedLat,
+        range: Math.max(9_000, Math.min(cur.range, 60_000)),
+      });
+    } else if (renderMode === '3d' && map3dRef.current?.map3d) {
       map3dRef.current.flyCameraTo({
         endCamera: {
           center: { lat: clampedLat, lng: cur.lng, altitude: 60 },
@@ -900,23 +1008,7 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
   const activeTargetLng =
     activeSite?.lng ?? freeCoord?.lng ?? activeCircuit.initialCamera.lng;
 
-  if (renderMode === 'streetview' && streetViewAvailable) {
-    return (
-      <StreetViewViewport
-        panoId={streetViewPanoId}
-        lat={streetViewLocation?.lat ?? activeTargetLat}
-        lng={streetViewLocation?.lng ?? activeTargetLng}
-        onExit={() => onRenderModeChange('3d')}
-      />
-    );
-  }
-
-  const maskStyle = MASK_STYLE_BY_MODE[maskMode];
-  const hasAnyArcs =
-    activeCircuit.arcs.length > 0 ||
-    overlayCircuitIds.some((id) => CIRCUITS[id].arcs.length > 0);
-
-  const sites2D = useMemo(() => {
+  const visibleSites = useMemo(() => {
     const seen = new Set<string>();
     const out: Array<{ site: AtlasSite; accentColor: string }> = [];
     for (const s of activeCircuit.sites) {
@@ -936,10 +1028,74 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
     return out;
   }, [activeCircuit, overlayCircuitIds]);
 
+  const orbSites = useMemo(() => {
+    const shown = visibleSites.map((v) => v.site);
+    const ids = new Set(shown.map((s) => s.id));
+    // A found line can thread circuits that are not switched on; show its places too.
+    const extra = line?.hits.map((h) => h.site).filter((s) => !ids.has(s.id)) ?? [];
+    return [...shown, ...extra];
+  }, [visibleSites, line]);
+
+  const orbArcs = useMemo(
+    () =>
+      showArcs
+        ? [activeCircuit.id, ...overlayCircuitIds].flatMap((id) => CIRCUITS[id].arcs)
+        : [],
+    [showArcs, activeCircuit.id, overlayCircuitIds]
+  );
+
+  if (renderMode === 'streetview' && streetViewAvailable) {
+    return (
+      <StreetViewViewport
+        panoId={streetViewPanoId}
+        lat={streetViewLocation?.lat ?? activeTargetLat}
+        lng={streetViewLocation?.lng ?? activeTargetLng}
+        onExit={() => onRenderModeChange('3d')}
+      />
+    );
+  }
+
+  const maskStyle = MASK_STYLE_BY_MODE[maskMode];
+  const hasAnyArcs =
+    activeCircuit.arcs.length > 0 ||
+    overlayCircuitIds.some((id) => CIRCUITS[id].arcs.length > 0);
+
   return (
     <div className="relative w-full h-full bg-[#060910] overflow-hidden">
       {/* Primary Full-Viewport Canvas: Real Google Photorealistic 3D Globe OR 2D Google Satellite */}
-      {renderMode === '3d' && !map3dError ? (
+      {renderMode === 'orb' ? (
+        <ObsidianGlobe
+          start={liveCameraRef.current}
+          sites={orbSites}
+          arcs={orbArcs}
+          showRails={
+            activeCircuit.restrictToBand33 ||
+            overlayCircuitIds.includes('parallel-33')
+          }
+          maskMode={activeCircuit.restrictToBand33 ? maskMode : null}
+          line={line}
+          lineHeadRef={lineHeadRef}
+          lineHitId={lineHitId}
+          sunDate={sunDate}
+          activeSiteId={activeSite?.id ?? null}
+          freeCoord={freeCoord}
+          cameraCommand={cameraCommand}
+          engineRef={engineRef}
+          insets={
+            window.innerWidth < 1000
+              ? { left: 0, right: 0, bottom: 120 }
+              : {
+                  left: leftPanel ? 370 : 0,
+                  right: activeSite || freeCoord ? 440 : 0,
+                  bottom: 170,
+                }
+          }
+          onSelectSite={onSelectSite}
+          onSurfaceClick={handleOrbClick}
+          onCamera={handleOrbCamera}
+          onFlightEnd={handleAnimationEnd}
+        />
+      ) : renderMode === '3d' && !map3dError ? (
         <Map3DScene
           map3dRef={map3dRef}
           mountKey={map3dMountKey}
@@ -952,6 +1108,7 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
           hemisphereBucketLng={hemisphereBucketLng}
           activeSiteId={activeSite?.id ?? null}
           freeCoord={freeCoord}
+          line={line}
           onSelectSite={onSelectSite}
           onCameraChanged={handleCameraChanged}
           onClick={handleMap3DClick}
@@ -1009,8 +1166,9 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
             showArcs={showArcs}
             maskMode={maskMode}
             cameraCommand={cameraCommand}
+            line={line}
           />
-          {sites2D.map(({ site, accentColor }) => {
+          {visibleSites.map(({ site, accentColor }) => {
             const isSelected = activeSite?.id === site.id;
             const cat = CATEGORY_META[site.category];
             return (
@@ -1047,25 +1205,40 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
       )}
 
       {/* Top-Left Compact Spatial Controls (solid obsidian, zero backdrop-filter over WebGL) */}
-      <div className="fixed top-20 left-5 z-20 flex flex-col gap-2 max-w-[calc(100vw-2.5rem)]">
-        <div className="relative flex items-center flex-wrap gap-1 p-1 rounded-lg border border-white/12 bg-[#090d16]/94 shadow-xl">
+      <div className="fixed top-20 bottom-[var(--dock)] left-5 z-20 flex flex-col gap-2 max-w-[calc(100vw-2.5rem)] pointer-events-none *:pointer-events-auto">
+        <div className="relative self-start flex items-center flex-wrap gap-1 p-1 rounded-lg border border-white/12 bg-[#090d16]/94 shadow-xl">
+          <button
+            onClick={() => onRenderModeChange('orb')}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              renderMode === 'orb'
+                ? 'bg-[#d4a359] text-[#090d14]'
+                : 'text-slate-300 hover:text-white hover:bg-white/10'
+            }`}
+            title="Live day and night, with satellite ground up close"
+          >
+            <CircleDot className="w-3.5 h-3.5" />
+            Obsidian
+          </button>
+
           <button
             onClick={handleSwitchTo3D}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            disabled={!HAS_GOOGLE}
+            className={`disabled:opacity-40 disabled:pointer-events-none flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               renderMode === '3d' && !map3dError
                 ? 'bg-[#d4a359] text-[#090d14]'
                 : 'text-slate-300 hover:text-white hover:bg-white/10'
             }`}
-            title="Google Photorealistic 3D Earth Globe"
+            title="Google photorealistic 3D"
           >
             <Globe className="w-3.5 h-3.5" />
-            {map3dError ? 'Retry 3D' : '3D Globe'}
+            {map3dError ? 'Retry 3D' : 'Google 3D'}
           </button>
 
           <button
             onClick={() => onRenderModeChange('2d')}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              renderMode === '2d' || map3dError
+            disabled={!HAS_GOOGLE}
+            className={`disabled:opacity-40 disabled:pointer-events-none flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              renderMode === '2d' || (renderMode === '3d' && map3dError)
                 ? 'bg-[#d4a359] text-[#090d14]'
                 : 'text-slate-300 hover:text-white hover:bg-white/10'
             }`}
@@ -1090,7 +1263,7 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
           </button>
 
           {activeCircuit.restrictToBand33 &&
-            (renderMode === '2d' || mask3DSupported) && (
+            (renderMode !== '3d' || mask3DSupported) && (
               <button
                 onClick={onCycleMaskMode}
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -1151,6 +1324,7 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
               : 'Overlays'}
           </button>
 
+          {renderMode !== 'orb' && (
           <button
             onClick={() => setShowLabels((v) => !v)}
             className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -1163,8 +1337,9 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
             <Layers className="w-3.5 h-3.5" />
             Labels
           </button>
+          )}
 
-          {renderMode === '3d' && !map3dError && (
+          {(renderMode === 'orb' || (renderMode === '3d' && !map3dError)) && (
             <button
               onClick={handleOrbitToggle}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -1261,7 +1436,7 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
                 ? `Alt ${(hudCamera.range / 1000).toFixed(1)} km`
                 : `Alt ${Math.round(hudCamera.range)} m`}
           </span>
-          {renderMode === '3d' && !map3dError && (
+          {(renderMode === 'orb' || (renderMode === '3d' && !map3dError)) && (
             <>
               <span
                 className="text-slate-600 hidden sm:inline"
@@ -1276,8 +1451,10 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
           )}
         </div>
 
+        {leftPanel}
+
         {/* Geodesic Vector Legend for Global Circuits & Active Overlays */}
-        {showArcs && hasAnyArcs && (
+        {!leftPanel && showArcs && hasAnyArcs && (
           <div className="hidden md:flex flex-wrap items-center gap-x-4 gap-y-1 self-start px-3 py-1.5 rounded-md border border-white/10 bg-[#090d16]/90 text-[11px] text-slate-300">
             {activeCircuit.arcs.length > 0 &&
               activeCircuit.legend.map((entry) => (

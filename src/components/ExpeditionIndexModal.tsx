@@ -7,6 +7,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { HAS_GOOGLE } from '../config';
 import {
   ALL_ATLAS_SITES,
   CIRCUIT_LIST,
@@ -81,6 +82,23 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
   }, [circuitFilter, keyword]);
 
   const isBand33 = activeCircuit.restrictToBand33;
+
+  // Without Google Places, the same box searches the atlas and accepts typed coordinates.
+  const atlasMatches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (HAS_GOOGLE || q.length < 2) return [];
+    return ALL_ATLAS_SITES.filter((s) =>
+      [s.name, s.shortName, s.region, s.country, s.placeQuery].some((t) =>
+        t.toLowerCase().includes(q)
+      )
+    ).slice(0, 12);
+  }, [query]);
+  const typedPoint = useMemo(() => {
+    const m = query.trim().match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/);
+    if (!m) return null;
+    const [lat, lng] = [Number(m[1]), Number(m[2])];
+    return Math.abs(lat) <= 85 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+  }, [query]);
 
   return (
     <div
@@ -278,7 +296,9 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
                 htmlFor="parallel-search-input"
                 className="block text-xs text-slate-400"
               >
-                {isBand33
+                {!HAS_GOOGLE
+                  ? 'Search the atlas by name, region or country, or type coordinates such as 33.75, -84.39. Searching for any other place needs a Google Maps key.'
+                  : isBand33
                   ? 'Search any city, island, desert, or landmark via Google Places. Locations between 32°N and 34°N open directly; points outside can snap to their longitude on 33°N.'
                   : 'Search any site, monument, military base, temple, or city anywhere on Earth via live Google Places and fly straight there in 3D.'}
               </label>
@@ -337,6 +357,64 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
                   Jump to 33.00°N, {Math.abs(outsideMatch.lng).toFixed(2)}°
                   {outsideMatch.lng >= 0 ? 'E' : 'W'}
                 </button>
+              </div>
+            )}
+
+            {!HAS_GOOGLE &&
+              query.trim().length > 1 &&
+              !typedPoint &&
+              atlasMatches.length === 0 && (
+                <div className="text-sm text-slate-400">
+                  No place in the atlas matches “{query.trim()}”. Try a country, or type
+                  its coordinates.
+                </div>
+              )}
+
+            {!HAS_GOOGLE && (typedPoint || atlasMatches.length > 0) && (
+              <div className="divide-y divide-white/8 border border-white/10 rounded-lg overflow-hidden">
+                {typedPoint && (
+                  <button
+                    onClick={() => {
+                      if (isBand33 && !isInsideBand(typedPoint.lat)) {
+                        setOutsideMatch({ name: 'That point', ...typedPoint });
+                        return;
+                      }
+                      onJumpToPoint(
+                        typedPoint.lat,
+                        typedPoint.lng,
+                        formatDecimalCoords(typedPoint.lat, typedPoint.lng)
+                      );
+                      onClose();
+                    }}
+                    className="w-full text-left flex items-center gap-3 px-4 py-3 bg-[#080c15] hover:bg-white/[0.05] text-sm text-[#f7f2e8] transition-colors cursor-pointer"
+                  >
+                    <Compass className="w-4 h-4 text-[#e8b959] shrink-0" />
+                    Go to {formatDecimalCoords(typedPoint.lat, typedPoint.lng)}
+                  </button>
+                )}
+                {atlasMatches.map((site) => (
+                  <button
+                    key={site.id}
+                    onClick={() => {
+                      onSelectSite(site);
+                      onClose();
+                    }}
+                    className="w-full text-left flex items-center gap-3 px-4 py-3 bg-[#080c15] hover:bg-white/[0.05] transition-colors cursor-pointer"
+                  >
+                    <MapPin
+                      className="w-4 h-4 shrink-0"
+                      style={{ color: CIRCUITS[site.circuitId].accentColor }}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium text-[#f7f2e8] truncate">
+                        {site.name}
+                      </span>
+                      <span className="block text-xs text-slate-400 truncate">
+                        {site.region}, {site.country}
+                      </span>
+                    </span>
+                  </button>
+                ))}
               </div>
             )}
 

@@ -1,29 +1,31 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
-import { BookOpen, Mic } from 'lucide-react';
+import { BookOpen, Magnet, Mic } from 'lucide-react';
 import { CircumglobalDock } from './components/CircumglobalDock';
 import { DossierPanel } from './components/DossierPanel';
 import { ExpeditionIndexModal } from './components/ExpeditionIndexModal';
 import { LiveVoiceGuide } from './components/LiveVoiceGuide';
+import { LodestonePanel } from './components/LodestonePanel';
 import {
   CameraCommand,
   ORBITAL_RANGE_METERS,
   SurfaceExplorer,
   SurfaceRenderMode,
 } from './components/SurfaceExplorer';
+import { GOOGLE_MAPS_API_KEY, HAS_GOOGLE } from './config';
 import {
   ALL_ATLAS_SITES,
   CIRCUIT_LIST,
   CIRCUITS,
 } from './data/circuitsRegistry';
 import { useGeminiLiveVoice } from './hooks/useGeminiLiveVoice';
+import { useLinePlayer } from './hooks/useLinePlayer';
 import { useLiveLocationIntel } from './hooks/useLiveLocationIntel';
+import { useNarrator } from './hooks/useNarrator';
 import { AtlasSite, CircuitId } from './types/atlas';
+import { AtlasLine, pointOnLine, toLatLng } from './utils/alignments';
 import { CorridorMaskMode } from './utils/corridorGeometry';
 import { clampLatToBand } from './utils/geoMath';
-
-const GOOGLE_MAPS_API_KEY =
-  (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';
 
 const STORAGE_VISITED_KEY = 'parallel33_visited_sites_v1';
 
@@ -46,7 +48,9 @@ const Parallel33Workspace: React.FC = () => {
   const [activeCircuitId, setActiveCircuitId] =
     useState<CircuitId>('parallel-33');
   const [overlayCircuitIds, setOverlayCircuitIds] = useState<CircuitId[]>([]);
-  const [renderMode, setRenderMode] = useState<SurfaceRenderMode>('3d');
+  const [renderMode, setRenderMode] = useState<SurfaceRenderMode>(
+    HAS_GOOGLE ? '3d' : 'orb'
+  );
   const [maskMode, setMaskMode] = useState<CorridorMaskMode>('isolated');
   const [showArcs, setShowArcs] = useState<boolean>(true);
 
@@ -66,6 +70,22 @@ const Parallel33Workspace: React.FC = () => {
   const [dossierCollapsed, setDossierCollapsed] = useState(false);
   const [modalMode, setModalMode] = useState<'index' | 'search' | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
+
+  const [lodestone, setLodestone] = useState<'strongest' | 'site' | 'pairs' | null>(null);
+  const [line, setLine] = useState<AtlasLine | null>(null);
+  const linePlayer = useLinePlayer();
+  const stopLine = linePlayer.stop;
+  const narrator = useNarrator();
+  const [tourVoice, setTourVoice] = useState(true);
+
+  // Null follows the clock; otherwise the sun is held at the chosen moment.
+  const [pickedDate, setPickedDate] = useState<Date | null>(null);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 20_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const sunDate = pickedDate ?? now;
 
   const activeCircuit = CIRCUITS[activeCircuitId];
 
@@ -101,7 +121,7 @@ const Parallel33Workspace: React.FC = () => {
     });
   }, []);
 
-  // Keyboard shortcuts: H toggles bottom dock, Escape closes modal
+  // Keyboard shortcuts: H toggles bottom dock, L the Lodestone, Escape closes modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -115,6 +135,9 @@ const Parallel33Workspace: React.FC = () => {
       }
       if (e.key === 'h' || e.key === 'H') {
         setHudCollapsed((v) => !v);
+      } else if (e.key === 'l' || e.key === 'L') {
+        setVoiceOpen(false);
+        setLodestone((v) => (v ? null : 'strongest'));
       } else if (e.key === 'Escape' && modalMode) {
         setModalMode(null);
       }
@@ -170,6 +193,7 @@ const Parallel33Workspace: React.FC = () => {
 
   const handleSelectSite = useCallback(
     (site: AtlasSite) => {
+      stopLine();
       if (site.circuitId !== activeCircuitId) {
         setActiveCircuitId(site.circuitId);
         setOverlayCircuitIds((prev) =>
@@ -187,7 +211,38 @@ const Parallel33Workspace: React.FC = () => {
       }
       dispatchCamera({ kind: 'site', site });
     },
-    [activeCircuitId, markVisited, renderMode, dispatchCamera]
+    [activeCircuitId, markVisited, renderMode, dispatchCamera, stopLine]
+  );
+
+  const handleShowLine = useCallback(
+    (next: AtlasLine | null, fromStart = false) => {
+      stopLine();
+      setTourActive(false);
+      setLine(next);
+      if (!next) return;
+      setActiveSite(null);
+      setFreeCoord(null);
+      const focus = toLatLng(pointOnLine(next, fromStart ? 0 : next.spanDeg / 2));
+      dispatchCamera({
+        kind: 'orbital',
+        ...focus,
+        range: Math.max(2_400_000, Math.min(9_800_000, next.spanDeg * 100_000)),
+      });
+    },
+    [stopLine, dispatchCamera]
+  );
+
+  const handlePlayLine = useCallback(
+    (next: AtlasLine) => {
+      handleShowLine(next, true);
+      linePlayer.play(next);
+    },
+    [handleShowLine, linePlayer.play]
+  );
+
+  const shownSites = useMemo(
+    () => [activeCircuitId, ...overlayCircuitIds].flatMap((id) => CIRCUITS[id].sites),
+    [activeCircuitId, overlayCircuitIds]
   );
 
   const handleSelectFreePoint = useCallback(
@@ -281,10 +336,56 @@ const Parallel33Workspace: React.FC = () => {
     onReturnToOrbit: handleRequestOrbitalView,
   });
 
+  // The tour reads each stop aloud, circles it, then moves on by itself.
+  const stepRef = useRef(handleStepStop);
+  stepRef.current = handleStepStop;
+  const { speak, stop: hush, supported: canNarrate } = narrator;
+  const guideLive = liveVoice.status === 'connected';
+  useEffect(() => {
+    if (!tourActive || !activeSite) return;
+    const timers: number[] = [];
+    const later = (fn: () => void, ms: number) => timers.push(window.setTimeout(fn, ms));
+    const next = () => stepRef.current(1);
+    later(
+      () =>
+        dispatchCamera({
+          kind: 'orbit',
+          lat: activeSite.lat,
+          lng: activeSite.lng,
+          site: activeSite,
+        }),
+      4500
+    );
+    if (tourVoice && canNarrate && !guideLive) {
+      const text = `${activeSite.name}. ${activeSite.wtfHook} ${activeSite.esotericTransmission}`;
+      speak(text, () => later(next, 1500), () => later(next, 18_000));
+      // Some browsers accept speech but never play it; move on once it must be over.
+      later(next, 20_000 + text.split(' ').length * 600);
+    } else {
+      later(next, 18_000);
+    }
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+      hush();
+    };
+  }, [tourActive, activeSite, tourVoice, canNarrate, guideLive, speak, hush, dispatchCamera]);
+
+  // Outside the tour, reading stops when the site changes.
+  useEffect(() => hush, [activeSite, hush]);
+
+  const handleToggleNarration = () => {
+    if (tourActive) setTourVoice(!narrator.speaking);
+    else if (narrator.speaking) hush();
+    else if (activeSite) speak(`${activeSite.wtfHook} ${activeSite.esotericTransmission}`);
+  };
+
   const isAtOrbitalAltitude = currentRange > 1_200_000;
 
   return (
-    <div className="relative w-full h-full bg-[#060910] text-[#ece8df] overflow-hidden">
+    <div
+      className="relative w-full h-full bg-[#060910] text-[#ece8df] overflow-hidden"
+      style={{ '--dock': hudCollapsed ? '3.75rem' : '14rem' } as React.CSSProperties}
+    >
       {/* Clean 3-Zone Top Bar (Brand | 5 Esoteric Circuit Tabs | Atlas + Primary Tour CTA) */}
       <header className="fixed top-0 left-0 right-0 z-30 h-16 px-4 sm:px-6 flex items-center justify-between gap-4 border-b border-white/10 bg-[#070a10]/94">
         {/* Zone 1: Single-element display wordmark */}
@@ -333,7 +434,25 @@ const Parallel33Workspace: React.FC = () => {
         {/* Zone 3: Voice Guide + Atlas Index Trigger + Single Primary Tour CTA */}
         <div className="flex items-center gap-2 shrink-0">
           <button
-            onClick={() => setVoiceOpen((v) => !v)}
+            onClick={() => {
+              setVoiceOpen(false);
+              setLodestone((v) => (v ? null : 'strongest'));
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              lodestone
+                ? 'border-[#d4a359]/50 bg-[#d4a359]/12 text-[#f7dfa8]'
+                : 'border-white/12 text-slate-300 hover:text-white hover:border-white/25'
+            }`}
+            title="Find great circles that thread your sites (L)"
+          >
+            <Magnet className="w-3.5 h-3.5 text-[#e8b959]" />
+            <span className="hidden md:inline">Lodestone</span>
+          </button>
+          <button
+            onClick={() => {
+              setLodestone(null);
+              setVoiceOpen((v) => !v);
+            }}
             className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               liveVoice.status === 'connected'
                 ? 'border-[#38e8b0]/50 bg-[#38e8b0]/12 text-[#b8fce5]'
@@ -401,6 +520,34 @@ const Parallel33Workspace: React.FC = () => {
           onRequestOrbitalView={handleRequestOrbitalView}
           onCameraLngChange={setCurrentLng}
           onCameraRangeChange={setCurrentRange}
+          line={line}
+          lineHeadRef={linePlayer.headRef}
+          lineHitId={
+            line && linePlayer.hitIndex !== null
+              ? line.hits[linePlayer.hitIndex].site.id
+              : null
+          }
+          sunDate={sunDate}
+          leftPanel={
+            lodestone && (
+              <LodestonePanel
+                shownSites={shownSites}
+                activeSite={activeSite}
+                line={line}
+                playingId={linePlayer.playingId}
+                hitIndex={linePlayer.hitIndex}
+                initialTab={lodestone}
+                onShowLine={handleShowLine}
+                onPlay={handlePlayLine}
+                onStop={stopLine}
+                onSelectSite={handleSelectSite}
+                onClose={() => {
+                  setLodestone(null);
+                  handleShowLine(null);
+                }}
+              />
+            )
+          }
         />
       </main>
 
@@ -436,7 +583,7 @@ const Parallel33Workspace: React.FC = () => {
           const lat = activeSite?.lat ?? freeCoord?.lat;
           const lng = activeSite?.lng ?? freeCoord?.lng;
           if (lat !== undefined && lng !== undefined) {
-            setRenderMode('3d');
+            if (renderMode !== 'orb') setRenderMode('3d');
             dispatchCamera({ kind: 'orbit', lat, lng, site: activeSite });
           }
         }}
@@ -445,6 +592,14 @@ const Parallel33Workspace: React.FC = () => {
         onSelectNearbyPlace={(lat, lng, name) =>
           handleSelectFreePoint(lat, lng, true, name)
         }
+        sunDate={sunDate}
+        canNarrate={canNarrate}
+        narrating={narrator.speaking}
+        onToggleNarration={handleToggleNarration}
+        onFindLines={() => {
+          setVoiceOpen(false);
+          setLodestone('site');
+        }}
       />
 
       {/* Collapsible Unified Bottom 360° Meridian Scrubber Dock */}
@@ -464,6 +619,9 @@ const Parallel33Workspace: React.FC = () => {
           dispatchCamera({ kind: 'longitude', lat, lng });
         }}
         onOpenSearch={() => setModalMode('search')}
+        sunDate={sunDate}
+        sunLive={pickedDate === null}
+        onSunDateChange={setPickedDate}
       />
 
       {/* Real-Time Gemini 4 Live Voice Guide Console */}
@@ -507,21 +665,7 @@ const Parallel33Workspace: React.FC = () => {
 };
 
 export default function App() {
-  if (!GOOGLE_MAPS_API_KEY) {
-    return (
-      <div className="w-full h-full flex items-center justify-center bg-[#060910] text-[#ece8df] p-8">
-        <div className="max-w-md text-center space-y-3">
-          <h1 className="font-display text-3xl text-[#e8b959]">Parallel 33</h1>
-          <p className="text-sm text-slate-400">
-            Configure{' '}
-            <span className="font-mono-tabular">VITE_GOOGLE_MAPS_API_KEY</span>{' '}
-            in your environment to load live Google Maps Platform 3D imagery and
-            geographical services.
-          </p>
-        </div>
-      </div>
-    );
-  }
+  if (!HAS_GOOGLE) return <Parallel33Workspace />;
 
   return (
     <APIProvider
