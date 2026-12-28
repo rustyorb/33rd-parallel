@@ -11,13 +11,9 @@ import {
   PanelRightOpen,
   X,
 } from 'lucide-react';
-import {
-  CATEGORY_META,
-  PARALLEL_33_SITES,
-  ParallelSite,
-} from '../data/parallel33Sites';
 import { describeCorridorLocation } from '../data/worldCoastlines';
 import { LiveLocationIntel } from '../hooks/useLiveLocationIntel';
+import { AtlasSite, CATEGORY_META, CircuitMeta } from '../types/atlas';
 import {
   formatCoordPair,
   formatElevation,
@@ -27,8 +23,9 @@ import {
 } from '../utils/geoMath';
 
 interface DossierPanelProps {
+  activeCircuit: CircuitMeta;
   isAtOrbitalAltitude: boolean;
-  activeSite: ParallelSite | null;
+  activeSite: AtlasSite | null;
   freeCoord: { lat: number; lng: number; label?: string } | null;
   intel: LiveLocationIntel;
   tourActive: boolean;
@@ -44,7 +41,33 @@ interface DossierPanelProps {
   onSelectNearbyPlace: (lat: number, lng: number, name: string) => void;
 }
 
+/**
+ * Safely parses **bold** and `tabular` inline spans in esoteric transmissions
+ * into pure React nodes without raw HTML injection.
+ */
+function renderTransmissionText(text: string): React.ReactNode[] {
+  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return tokens.map((token, idx) => {
+    if (token.startsWith('**') && token.endsWith('**')) {
+      return (
+        <strong key={idx} className="font-semibold text-[#f7f2e8]">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (token.startsWith('`') && token.endsWith('`')) {
+      return (
+        <span key={idx} className="font-mono-tabular text-[#e8b959]">
+          {token.slice(1, -1)}
+        </span>
+      );
+    }
+    return <React.Fragment key={idx}>{token}</React.Fragment>;
+  });
+}
+
 export const DossierPanel: React.FC<DossierPanelProps> = ({
+  activeCircuit,
   isAtOrbitalAltitude,
   activeSite,
   freeCoord,
@@ -83,7 +106,10 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
         className="fixed top-20 right-5 z-20 flex items-center gap-2 px-3.5 py-2 rounded-lg border border-white/15 bg-[#090d16]/95 text-xs font-medium text-[#ece8df] hover:border-[#d4a359]/60 transition-colors shadow-xl cursor-pointer"
         title="Expand field dossier"
       >
-        <PanelRightOpen className="w-4 h-4 text-[#e8b959]" />
+        <PanelRightOpen
+          className="w-4 h-4"
+          style={{ color: activeCircuit.accentColor }}
+        />
         <span className="max-w-[160px] truncate">
           {activeSite ? activeSite.shortName : freeCoord?.label || 'Field Dossier'}
         </span>
@@ -93,9 +119,14 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
 
   const offset = offsetFrom33Km(lat);
   const sector = describeCorridorLocation(lat, lng);
-  const nextSite = activeSite
-    ? PARALLEL_33_SITES[activeSite.stopNumber % PARALLEL_33_SITES.length]
-    : null;
+  const circuitSites = activeCircuit.sites;
+  const currentIdx = activeSite
+    ? circuitSites.findIndex((s) => s.id === activeSite.id)
+    : -1;
+  const nextSite =
+    currentIdx >= 0
+      ? circuitSites[(currentIdx + 1) % circuitSites.length]
+      : null;
   const distToNextKm =
     activeSite && nextSite
       ? Math.round(
@@ -103,23 +134,28 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
         )
       : null;
 
+  const visitedSet = new Set(visitedIds);
+  const visitedInCircuit = circuitSites.filter((s) =>
+    visitedSet.has(s.id)
+  ).length;
+
   const photoUrl = !imgFailed ? intel.primaryPlace?.photoUrl : undefined;
 
   return (
     <aside
       aria-label="Location Field Dossier"
-      className="fixed top-20 right-5 bottom-28 z-20 w-[min(410px,calc(100vw-2.5rem))] flex flex-col rounded-xl border border-white/12 bg-[#090d16]/95 shadow-2xl overflow-hidden"
+      className="fixed top-20 right-5 bottom-28 z-20 w-[min(420px,calc(100vw-2.5rem))] flex flex-col rounded-xl border border-white/12 bg-[#090d16]/95 shadow-2xl overflow-hidden"
     >
       {/* Dossier Header */}
       <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-white/10">
         <div className="min-w-0 space-y-1">
-          <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] font-mono-tabular text-[#e8b959]">
+          <div
+            className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] font-mono-tabular"
+            style={{ color: activeCircuit.accentColor }}
+          >
             {activeSite ? (
               <>
-                <span>
-                  Stop {String(activeSite.stopNumber).padStart(2, '0')} /{' '}
-                  {PARALLEL_33_SITES.length}
-                </span>
+                <span>{activeSite.degreeTitle}</span>
                 <span className="text-slate-600" aria-hidden="true">
                   ·
                 </span>
@@ -129,23 +165,35 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
               </>
             ) : (
               <>
-                <span>Corridor Probe</span>
+                <span>
+                  {activeCircuit.restrictToBand33
+                    ? 'Corridor Probe'
+                    : 'Global Probe'}
+                </span>
                 <span className="text-slate-600" aria-hidden="true">
                   ·
                 </span>
-                <span className="text-slate-400">{sector.name}</span>
+                <span className="text-slate-400">
+                  {activeCircuit.restrictToBand33
+                    ? sector.name
+                    : activeCircuit.shortLabel}
+                </span>
               </>
             )}
           </div>
           <h2 className="font-display text-2xl font-semibold leading-tight text-[#f7f2e8] text-balance">
             {activeSite
               ? activeSite.name
-              : freeCoord?.label || intel.primaryPlace?.displayName || sector.name}
+              : freeCoord?.label ||
+                intel.primaryPlace?.displayName ||
+                (activeCircuit.restrictToBand33 ? sector.name : 'Survey Point')}
           </h2>
           <p className="text-xs text-slate-400">
             {activeSite
               ? `${activeSite.region} · ${activeSite.country}`
-              : `${offset.label} · ${solarOffsetLabel(lng)}`}
+              : activeCircuit.restrictToBand33
+                ? `${offset.label} · ${solarOffsetLabel(lng)}`
+                : `${formatCoordPair(lat, lng)} · ${solarOffsetLabel(lng)}`}
           </p>
         </div>
 
@@ -182,9 +230,18 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-slate-500">Parallel Offset</div>
-            <div className="font-mono-tabular text-[#e8b959] mt-0.5">
-              {offset.label}
+            <div className="text-[11px] text-slate-500">
+              {activeCircuit.restrictToBand33
+                ? 'Parallel Offset'
+                : 'Active Circuit'}
+            </div>
+            <div
+              className="font-mono-tabular mt-0.5"
+              style={{ color: activeCircuit.accentColor }}
+            >
+              {activeCircuit.restrictToBand33
+                ? offset.label
+                : activeCircuit.shortLabel}
             </div>
           </div>
           <div>
@@ -196,7 +253,9 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
                 ? 'Measuring...'
                 : intel.elevationMeters !== null
                   ? formatElevation(intel.elevationMeters)
-                  : sector.typicalDepthOrElevation}
+                  : activeCircuit.restrictToBand33
+                    ? sector.typicalDepthOrElevation
+                    : '—'}
             </div>
           </div>
           <div>
@@ -225,7 +284,11 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
             <div className="relative w-full aspect-[16/10] rounded-lg overflow-hidden bg-[#101726] border border-white/10">
               <img
                 src={photoUrl}
-                alt={activeSite?.name ?? intel.primaryPlace?.displayName ?? 'Location view'}
+                alt={
+                  activeSite?.name ??
+                  intel.primaryPlace?.displayName ??
+                  'Location view'
+                }
                 referrerPolicy="no-referrer"
                 onError={() => setImgFailed(true)}
                 className="w-full h-full object-cover"
@@ -270,11 +333,19 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
           )}
         </div>
 
-        {/* Curated Anomaly Editorial Narrative */}
+        {/* Curated Initiatic Dossier & Esoteric Transmission */}
         {activeSite ? (
           <div className="space-y-4">
+            {/* Quiet inline correspondences line (no pills) */}
+            <div className="text-[11px] font-mono-tabular text-slate-400">
+              {activeSite.correspondences.join('  ·  ')}
+            </div>
+
             <div className="p-3.5 rounded-lg bg-white/[0.03] border border-white/8">
-              <div className="text-[11px] text-[#e8b959] font-medium mb-1">
+              <div
+                className="text-[11px] font-medium mb-1"
+                style={{ color: activeCircuit.accentColor }}
+              >
                 What is that doing there?
               </div>
               <p className="text-sm leading-relaxed text-[#f4efe4] font-medium">
@@ -282,9 +353,25 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
               </p>
             </div>
 
-            <div className="space-y-2.5 text-[13.5px] leading-relaxed text-slate-300">
+            {/* Esoteric Initiation Transmission */}
+            <div className="space-y-2 pt-1">
+              <div
+                className="text-[11px] font-mono-tabular uppercase tracking-wider"
+                style={{ color: activeCircuit.accentColor }}
+              >
+                Initiate’s Briefing · {activeCircuit.stationTerm}{' '}
+                {String(activeSite.stopNumber).padStart(2, '0')} of{' '}
+                {circuitSites.length}
+              </div>
+              <p className="text-[13.5px] leading-relaxed text-[#ede6d8]">
+                {renderTransmissionText(activeSite.esotericTransmission)}
+              </p>
+            </div>
+
+            {/* Grounded Field Context */}
+            <div className="space-y-2 pt-3 border-t border-white/8 text-[13px] leading-relaxed text-slate-400">
               <p>{activeSite.summary}</p>
-              <p className="text-slate-400">{activeSite.significance}</p>
+              <p className="text-slate-500">{activeSite.significance}</p>
             </div>
 
             {/* Key Facts */}
@@ -300,16 +387,33 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
             </div>
           </div>
         ) : (
-          /* Free-Clicked Corridor Sector Context */
+          /* Free-Clicked Probe Context */
           <div className="space-y-4">
-            <div className="space-y-2">
-              <div className="text-xs font-medium text-[#e8b959]">
-                Corridor Geography · {sector.name}
+            {activeCircuit.restrictToBand33 ? (
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-[#e8b959]">
+                  Corridor Geography · {sector.name}
+                </div>
+                <p className="text-[13.5px] leading-relaxed text-slate-300">
+                  {sector.summary}
+                </p>
               </div>
-              <p className="text-[13.5px] leading-relaxed text-slate-300">
-                {sector.summary}
-              </p>
-            </div>
+            ) : (
+              <div className="space-y-2">
+                <div
+                  className="text-xs font-medium"
+                  style={{ color: activeCircuit.accentColor }}
+                >
+                  Live Planetary Probe · {solarOffsetLabel(lng)}
+                </div>
+                <p className="text-[13.5px] leading-relaxed text-slate-300">
+                  Inspecting live Google Maps elevation, Street View capture,
+                  and nearby landmarks at this coordinate. Select any numbered
+                  pin or step through the circuit below to open its full
+                  Initiate’s Briefing.
+                </p>
+              </div>
+            )}
 
             {intel.primaryPlace?.formattedAddress && (
               <div className="text-xs text-slate-400 pt-2 border-t border-white/8">
@@ -395,11 +499,12 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
 
           <div className="text-center min-w-0">
             <div className="text-[11px] font-mono-tabular text-slate-400">
-              {visitedIds.length}/{PARALLEL_33_SITES.length} explored
+              {visitedInCircuit}/{circuitSites.length} in{' '}
+              {activeCircuit.shortLabel}
             </div>
             {nextSite && distToNextKm !== null && (
               <div className="text-[10px] text-slate-500 truncate">
-                Next: {nextSite.shortName} ({distToNextKm.toLocaleString()} km E)
+                Next: {nextSite.shortName} ({distToNextKm.toLocaleString()} km)
               </div>
             )}
           </div>

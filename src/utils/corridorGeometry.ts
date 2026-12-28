@@ -8,6 +8,7 @@ export interface LatLngPoint {
 export interface MaskTile {
   id: string;
   hemisphere: 'north' | 'south';
+  centerLng: number;
   path: LatLngPoint[];
 }
 
@@ -20,21 +21,32 @@ export interface RailSegment {
 
 export type CorridorMaskMode = 'isolated' | 'dimmed' | 'off';
 
-// Six 60-degree longitudinal sectors prevent antimeridian wrap artifacts on a 3D globe
-// while keeping every polygon compact and mathematically well-behaved.
-const SECTOR_RANGES: Array<[number, number]> = [
-  [-179.98, -120],
+// 2D Satellite handles full-globe 60° tiles cleanly up to ±85°
+const SECTOR_RANGES_2D: Array<[number, number]> = [
+  [-179.95, -120],
   [-120, -60],
   [-60, 0],
   [0, 60],
   [60, 120],
-  [120, 179.98],
+  [120, 179.95],
 ];
 
-const NORTH_CAP_LAT = 85.0;
-const SOUTH_CAP_LAT = -85.0;
-const CORRIDOR_LNG_STEP = 3; // Dense vertices along 32°N and 34°N prevent spherical great-circle bowing
-const CAP_LNG_STEP = 10;
+// 3D Map uses compact 30°×34° strictly-convex low-vertex quads (no duplicate closing vertex,
+// no ±85° polar singularity) so map3d.wasm tessellates cleanly with minimal memory.
+const SECTOR_RANGES_3D: Array<[number, number]> = [
+  [-179.9, -150],
+  [-150, -120],
+  [-120, -90],
+  [-90, -60],
+  [-60, -30],
+  [-30, 0],
+  [0, 30],
+  [30, 60],
+  [60, 90],
+  [90, 120],
+  [120, 150],
+  [150, 179.9],
+];
 
 function sampleRange(start: number, end: number, step: number): number[] {
   const values: number[] = [];
@@ -53,40 +65,104 @@ function sampleRange(start: number, end: number, step: number): number[] {
 }
 
 /**
- * Builds 12 clean non-overlapping polygons masking everything north of 34.0°N
- * and everything south of 32.0°N across Earth's entire 360° circumference.
+ * Shortest angular distance in degrees between two longitudes in [-180, 180].
  */
-export function buildCorridorMaskTiles(): MaskTile[] {
+export function longitudeDeltaDeg(a: number, b: number): number {
+  let diff = ((a - b + 540) % 360) - 180;
+  if (diff < -180) diff += 360;
+  return Math.abs(diff);
+}
+
+/**
+ * Builds 12 full-globe polygons for 2D Google Satellite masking (34°N→85°N and -85°S→32°N).
+ */
+function build2DMaskTiles(): MaskTile[] {
   const tiles: MaskTile[] = [];
+  for (let i = 0; i < SECTOR_RANGES_2D.length; i++) {
+    const [west, east] = SECTOR_RANGES_2D[i];
+    const centerLng = (west + east) / 2;
+    const eastbound = sampleRange(west, east, 4);
+    const westboundCap = sampleRange(east, west, 15);
 
-  for (let i = 0; i < SECTOR_RANGES.length; i++) {
-    const [west, east] = SECTOR_RANGES[i];
-    const eastbound = sampleRange(west, east, CORRIDOR_LNG_STEP);
-    const westboundCap = sampleRange(east, west, CAP_LNG_STEP);
-
-    // Northern mask: 34.0°N → 85.0°N
-    const northPath: LatLngPoint[] = [
-      ...eastbound.map((lng) => ({ lat: BAND_MAX_LAT, lng })),
-      ...westboundCap.map((lng) => ({ lat: NORTH_CAP_LAT, lng })),
-      { lat: BAND_MAX_LAT, lng: west },
-    ];
     tiles.push({
-      id: `mask-n-${i}`,
+      id: `mask2d-n-${i}`,
       hemisphere: 'north',
-      path: northPath,
+      centerLng,
+      path: [
+        ...eastbound.map((lng) => ({ lat: BAND_MAX_LAT, lng })),
+        ...westboundCap.map((lng) => ({ lat: 85.0, lng })),
+      ],
     });
 
-    // Southern mask: -85.0°S → 32.0°N
-    const southPath: LatLngPoint[] = [
-      ...eastbound.map((lng) => ({ lat: BAND_MIN_LAT, lng })),
-      ...westboundCap.map((lng) => ({ lat: SOUTH_CAP_LAT, lng })),
-      { lat: BAND_MIN_LAT, lng: west },
-    ];
     tiles.push({
-      id: `mask-s-${i}`,
+      id: `mask2d-s-${i}`,
       hemisphere: 'south',
-      path: southPath,
+      centerLng,
+      path: [
+        ...eastbound.map((lng) => ({ lat: BAND_MIN_LAT, lng })),
+        ...westboundCap.map((lng) => ({ lat: -85.0, lng })),
+      ],
     });
+  }
+  return tiles;
+}
+
+/**
+ * Builds compact, strictly convex 5-vertex tiles for 3D Earth masking.
+ * Each tile spans only 30° longitude and <= 36° latitude with NO duplicate closing vertex
+ * and safe latitude bounds [-64°, +68°] to avoid WASM polar tessellation overflows.
+ */
+function build3DMaskTiles(): MaskTile[] {
+  const tiles: MaskTile[] = [];
+  const latBands: Array<{
+    key: string;
+    hemisphere: 'north' | 'south';
+    southLat: number;
+    northLat: number;
+    midEdge: 'south' | 'north' | 'none';
+  }> = [
+    { key: 'n1', hemisphere: 'north', southLat: BAND_MAX_LAT, northLat: 68.0, midEdge: 'south' },
+    { key: 's1', hemisphere: 'south', southLat: -2.0, northLat: BAND_MIN_LAT, midEdge: 'north' },
+    { key: 's2', hemisphere: 'south', southLat: -62.0, northLat: -2.0, midEdge: 'none' },
+  ];
+
+  for (const band of latBands) {
+    for (let i = 0; i < SECTOR_RANGES_3D.length; i++) {
+      const [west, east] = SECTOR_RANGES_3D[i];
+      const mid = (west + east) / 2;
+
+      // Counter-clockwise open ring (Polygon3DElement auto-closes the loop)
+      const path: LatLngPoint[] =
+        band.midEdge === 'south'
+          ? [
+              { lat: band.southLat, lng: west },
+              { lat: band.southLat, lng: mid },
+              { lat: band.southLat, lng: east },
+              { lat: band.northLat, lng: east },
+              { lat: band.northLat, lng: west },
+            ]
+          : band.midEdge === 'north'
+            ? [
+                { lat: band.southLat, lng: west },
+                { lat: band.southLat, lng: east },
+                { lat: band.northLat, lng: east },
+                { lat: band.northLat, lng: mid },
+                { lat: band.northLat, lng: west },
+              ]
+            : [
+                { lat: band.southLat, lng: west },
+                { lat: band.southLat, lng: east },
+                { lat: band.northLat, lng: east },
+                { lat: band.northLat, lng: west },
+              ];
+
+      tiles.push({
+        id: `mask3d-${band.key}-${i}`,
+        hemisphere: band.hemisphere,
+        centerLng: mid,
+        path,
+      });
+    }
   }
 
   return tiles;
@@ -94,9 +170,9 @@ export function buildCorridorMaskTiles(): MaskTile[] {
 
 /**
  * Builds continuous 360° circumglobal latitude rails at 34.0°N, 33.0°N, and 32.0°N,
- * split into six clean 60° segments so they wrap smoothly around the 3D globe.
+ * split into six compact 60° segments with 5° vertex spacing.
  */
-export function buildCorridorRailSegments(): RailSegment[] {
+function buildCorridorRailSegments(): RailSegment[] {
   const segments: RailSegment[] = [];
   const specs: Array<{ lat: number; kind: 'boundary' | 'center'; prefix: string }> = [
     { lat: BAND_MAX_LAT, kind: 'boundary', prefix: 'rail-34' },
@@ -105,9 +181,9 @@ export function buildCorridorRailSegments(): RailSegment[] {
   ];
 
   for (const spec of specs) {
-    for (let i = 0; i < SECTOR_RANGES.length; i++) {
-      const [west, east] = SECTOR_RANGES[i];
-      const lngs = sampleRange(west, east, CORRIDOR_LNG_STEP);
+    for (let i = 0; i < SECTOR_RANGES_2D.length; i++) {
+      const [west, east] = SECTOR_RANGES_2D[i];
+      const lngs = sampleRange(west, east, 5);
       segments.push({
         id: `${spec.prefix}-${i}`,
         lat: spec.lat,
@@ -120,7 +196,8 @@ export function buildCorridorRailSegments(): RailSegment[] {
   return segments;
 }
 
-export const CORRIDOR_MASK_TILES: MaskTile[] = buildCorridorMaskTiles();
+export const CORRIDOR_MASK_TILES_2D: MaskTile[] = build2DMaskTiles();
+export const CORRIDOR_MASK_TILES_3D: MaskTile[] = build3DMaskTiles();
 export const CORRIDOR_RAIL_SEGMENTS: RailSegment[] = buildCorridorRailSegments();
 
 export const MASK_STYLE_BY_MODE: Record<
@@ -134,13 +211,13 @@ export const MASK_STYLE_BY_MODE: Record<
 > = {
   isolated: {
     label: 'Band Isolated',
-    fillHex3D: '#060910eb', // ~92% opaque deep space shroud isolating 32°N–34°N
+    fillHex3D: '#060910e6',
     fillHex2D: '#060910',
     fillOpacity2D: 0.9,
   },
   dimmed: {
     label: 'Dimmed Context',
-    fillHex3D: '#06091099', // ~60% translucent context shroud
+    fillHex3D: '#06091096',
     fillHex2D: '#060910',
     fillOpacity2D: 0.6,
   },

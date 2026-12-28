@@ -54,3 +54,13 @@ gmp-map-3d {
 .atlas-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(212, 163, 89, 0.5);
 }
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+

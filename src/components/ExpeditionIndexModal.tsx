@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -8,12 +8,17 @@ import {
   X,
 } from 'lucide-react';
 import {
-  AnomalyCategory,
-  CATEGORY_META,
-  PARALLEL_33_SITES,
-  ParallelSite,
-} from '../data/parallel33Sites';
+  ALL_ATLAS_SITES,
+  CIRCUIT_LIST,
+  CIRCUITS,
+} from '../data/circuitsRegistry';
 import { useBandPlaceSearch } from '../hooks/useLiveLocationIntel';
+import {
+  AtlasSite,
+  CATEGORY_META,
+  CircuitId,
+  CircuitMeta,
+} from '../types/atlas';
 import {
   BAND_CENTER_LAT,
   formatDecimalCoords,
@@ -22,25 +27,18 @@ import {
 
 interface ExpeditionIndexModalProps {
   mode: 'index' | 'search';
+  activeCircuit: CircuitMeta;
   currentLng: number;
   activeSiteId: string | null;
   visitedIds: string[];
   onClose: () => void;
-  onSelectSite: (site: ParallelSite, diveImmediately: boolean) => void;
+  onSelectSite: (site: AtlasSite) => void;
   onJumpToPoint: (lat: number, lng: number, label: string) => void;
 }
 
-const CATEGORIES: Array<{ id: 'all' | AnomalyCategory; label: string }> = [
-  { id: 'all', label: 'All 18 Stops' },
-  { id: 'enigma', label: 'Enigmas' },
-  { id: 'engineering', label: 'Engineering' },
-  { id: 'geological', label: 'Geological' },
-  { id: 'cold-war', label: 'Cold War' },
-  { id: 'oceanic', label: 'Oceanic' },
-];
-
 export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
   mode,
+  activeCircuit,
   currentLng,
   activeSiteId,
   visitedIds,
@@ -49,9 +47,10 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
   onJumpToPoint,
 }) => {
   const [activeTab, setActiveTab] = useState<'index' | 'search'>(mode);
-  const [categoryFilter, setCategoryFilter] = useState<'all' | AnomalyCategory>(
-    'all'
+  const [circuitFilter, setCircuitFilter] = useState<'all' | CircuitId>(
+    activeCircuit.id
   );
+  const [keyword, setKeyword] = useState('');
   const [query, setQuery] = useState('');
   const [outsideMatch, setOutsideMatch] = useState<{
     name: string;
@@ -59,14 +58,29 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
     lng: number;
   } | null>(null);
 
-  const visitedSet = new Set(visitedIds);
+  const visitedSet = useMemo(() => new Set(visitedIds), [visitedIds]);
   const { predictions, searching, searchError, consumePlaceCoordinates } =
     useBandPlaceSearch(query, currentLng);
 
-  const filteredSites =
-    categoryFilter === 'all'
-      ? PARALLEL_33_SITES
-      : PARALLEL_33_SITES.filter((s) => s.category === categoryFilter);
+  const filteredSites = useMemo(() => {
+    const base =
+      circuitFilter === 'all'
+        ? ALL_ATLAS_SITES
+        : CIRCUITS[circuitFilter].sites;
+    const q = keyword.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.region.toLowerCase().includes(q) ||
+        s.country.toLowerCase().includes(q) ||
+        s.degreeTitle.toLowerCase().includes(q) ||
+        s.wtfHook.toLowerCase().includes(q) ||
+        s.correspondences.some((c) => c.toLowerCase().includes(q))
+    );
+  }, [circuitFilter, keyword]);
+
+  const isBand33 = activeCircuit.restrictToBand33;
 
   return (
     <div
@@ -75,13 +89,13 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl max-h-[84vh] flex flex-col rounded-xl border border-white/15 bg-[#0a0f1a] shadow-2xl overflow-hidden"
+        className="w-full max-w-5xl max-h-[86vh] flex flex-col rounded-xl border border-white/15 bg-[#0a0f1a] shadow-2xl overflow-hidden"
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-white/10">
           <div className="flex items-center gap-6">
             <h2 className="font-display text-2xl font-semibold text-[#f7f2e8]">
-              Parallel 33 Atlas
+              Esoteric World Atlas
             </h2>
             <div className="flex items-center gap-1 p-1 rounded-lg bg-white/[0.04] border border-white/8">
               <button
@@ -92,7 +106,7 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                18 Anomalies
+                All {ALL_ATLAS_SITES.length} Stations
               </button>
               <button
                 onClick={() => setActiveTab('search')}
@@ -102,7 +116,7 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                Search Corridor
+                {isBand33 ? 'Search 33°N Band' : 'Search Any Place'}
               </button>
             </div>
           </div>
@@ -118,25 +132,50 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
 
         {activeTab === 'index' ? (
           <>
-            {/* Category Filter Bar */}
+            {/* Circuit Filter Bar + Instant Keyword Filter */}
             <div className="flex items-center justify-between flex-wrap gap-3 px-6 py-3 border-b border-white/8 bg-[#080c15]">
               <div className="flex items-center gap-1 flex-wrap">
-                {CATEGORIES.map((cat) => (
-                  <button
-                    key={cat.id}
-                    onClick={() => setCategoryFilter(cat.id)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      categoryFilter === cat.id
-                        ? 'bg-white/12 text-[#f7f2e8]'
-                        : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
+                <button
+                  onClick={() => setCircuitFilter('all')}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    circuitFilter === 'all'
+                      ? 'bg-white/12 text-[#f7f2e8]'
+                      : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                >
+                  All ({ALL_ATLAS_SITES.length})
+                </button>
+                {CIRCUIT_LIST.map((circuit) => {
+                  const active = circuitFilter === circuit.id;
+                  return (
+                    <button
+                      key={circuit.id}
+                      onClick={() => setCircuitFilter(circuit.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        active
+                          ? 'bg-white/12 text-[#f7f2e8]'
+                          : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: circuit.accentColor }}
+                      />
+                      {circuit.shortLabel} ({circuit.sites.length})
+                    </button>
+                  );
+                })}
               </div>
-              <div className="text-xs font-mono-tabular text-slate-400">
-                {visitedIds.length} of {PARALLEL_33_SITES.length} visited
+
+              <div className="relative w-full sm:w-56">
+                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  placeholder="Filter stations..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-md bg-[#060910] border border-white/10 text-xs text-[#f7f2e8] placeholder:text-slate-500 focus:outline-none focus:border-[#d4a359]"
+                />
               </div>
             </div>
 
@@ -146,12 +185,13 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
                 const isSelected = site.id === activeSiteId;
                 const isVisited = visitedSet.has(site.id);
                 const cat = CATEGORY_META[site.category];
+                const siteCircuit = CIRCUITS[site.circuitId];
 
                 return (
                   <div
                     key={site.id}
                     onClick={() => {
-                      onSelectSite(site, true);
+                      onSelectSite(site);
                       onClose();
                     }}
                     role="button"
@@ -159,7 +199,7 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        onSelectSite(site, true);
+                        onSelectSite(site);
                         onClose();
                       }
                     }}
@@ -171,17 +211,28 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2 text-[11px] font-mono-tabular">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[#e8b959]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span style={{ color: siteCircuit.accentColor }}>
                             {String(site.stopNumber).padStart(2, '0')}
                           </span>
                           <span aria-hidden="true" className="text-slate-600">
                             ·
                           </span>
-                          <span style={{ color: cat.color }}>{cat.label}</span>
+                          <span className="text-slate-400 truncate">
+                            {siteCircuit.shortLabel}
+                          </span>
+                          <span aria-hidden="true" className="text-slate-600">
+                            ·
+                          </span>
+                          <span
+                            className="truncate"
+                            style={{ color: cat.color }}
+                          >
+                            {cat.label}
+                          </span>
                         </div>
                         {isVisited && (
-                          <span className="inline-flex items-center gap-1 text-[#5ec99a]">
+                          <span className="inline-flex items-center gap-1 text-[#5ec99a] shrink-0">
                             <Check className="w-3 h-3" />
                             Visited
                           </span>
@@ -192,6 +243,13 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
                         {site.name}
                       </h3>
 
+                      <div
+                        className="text-[11px] font-mono-tabular"
+                        style={{ color: `${siteCircuit.accentColor}cc` }}
+                      >
+                        {site.degreeTitle}
+                      </div>
+
                       <p className="text-xs text-slate-400 leading-relaxed line-clamp-2">
                         {site.wtfHook}
                       </p>
@@ -199,9 +257,10 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
 
                     <div className="flex items-center justify-between pt-3 mt-3 border-t border-white/8 text-[11px]">
                       <span className="font-mono-tabular text-slate-400">
-                        {formatDecimalCoords(site.lat, site.lng)}
+                        {formatDecimalCoords(site.lat, site.lng)} ·{' '}
+                        {site.country}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[#e8b959] font-medium">
+                      <span className="inline-flex items-center gap-1 text-[#e8b959] font-medium shrink-0">
                         Dive 3D
                         <ArrowRight className="w-3 h-3" />
                       </span>
@@ -212,16 +271,16 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
             </div>
           </>
         ) : (
-          /* Live Places API (New) Corridor Search */
+          /* Live Places API (New) Worldwide or Band Search */
           <div className="flex-1 overflow-y-auto atlas-scroll p-6 space-y-5">
             <div className="space-y-2">
               <label
                 htmlFor="parallel-search-input"
                 className="block text-xs text-slate-400"
               >
-                Search any city, island, desert, or landmark worldwide via
-                Google Places. Locations between 32°N and 34°N open directly;
-                points outside can snap to their longitude on 33°N.
+                {isBand33
+                  ? 'Search any city, island, desert, or landmark via Google Places. Locations between 32°N and 34°N open directly; points outside can snap to their longitude on 33°N.'
+                  : 'Search any site, monument, military base, temple, or city anywhere on Earth via live Google Places and fly straight there in 3D.'}
               </label>
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -234,7 +293,11 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
                     setQuery(e.target.value);
                     setOutsideMatch(null);
                   }}
-                  placeholder="Try San Diego, Bermuda, Casablanca, Damascus, Nagasaki, Phoenix, Madeira..."
+                  placeholder={
+                    isBand33
+                      ? 'Try San Diego, Bermuda, Casablanca, Damascus, Nagasaki, Phoenix...'
+                      : 'Try Roswell, Vatican City, Giza Pyramids, Nazca Lines, Rosslyn Chapel, Sintra...'
+                  }
                   className="w-full pl-10 pr-4 py-3 rounded-lg bg-[#070a10] border border-white/15 text-sm text-[#f7f2e8] placeholder:text-slate-500 focus:outline-none focus:border-[#d4a359]"
                 />
               </div>
@@ -244,7 +307,7 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
               <div className="text-xs text-amber-400">{searchError}</div>
             )}
 
-            {outsideMatch && (
+            {outsideMatch && isBand33 && (
               <div className="p-4 rounded-lg border border-[#d4a359]/40 bg-[#d4a359]/[0.06] flex items-center justify-between gap-4 flex-wrap">
                 <div className="space-y-0.5">
                   <div className="text-sm font-medium text-[#f7f2e8]">
@@ -255,8 +318,9 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
                     </span>
                   </div>
                   <div className="text-xs text-slate-400">
-                    That is outside the 32°N–34°N band. Jump straight to the
-                    same longitude along the 33rd parallel instead?
+                    That is outside the 32°N–34°N band. Snap to the same
+                    longitude on 33°N, or switch to a global circuit to explore
+                    anywhere on Earth.
                   </div>
                 </div>
                 <button
@@ -290,7 +354,7 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
                     onClick={async () => {
                       const resolved = await consumePlaceCoordinates(pred);
                       if (!resolved) return;
-                      if (isInsideBand(resolved.lat)) {
+                      if (!isBand33 || isInsideBand(resolved.lat)) {
                         onJumpToPoint(resolved.lat, resolved.lng, resolved.name);
                         onClose();
                       } else {
@@ -322,15 +386,25 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
             <div className="pt-4 border-t border-white/8 space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
                 <Compass className="w-3.5 h-3.5 text-[#e8b959]" />
-                Quick Oceanic & Extreme Jumps along 33°N
+                {isBand33
+                  ? 'Quick Oceanic & Extreme Jumps along 33°N'
+                  : 'Quick Global Esoteric Coordinates'}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {[
-                  { label: 'Mid-Atlantic Ridge', lat: 33.0, lng: -39.2 },
-                  { label: 'Sargasso Sea', lat: 33.0, lng: -68.0 },
-                  { label: 'Tibetan Changtang', lat: 33.2, lng: 88.5 },
-                  { label: 'Izu-Bonin Trench', lat: 32.8, lng: 142.1 },
-                ].map((spot) => (
+                {(isBand33
+                  ? [
+                      { label: 'Mid-Atlantic Ridge', lat: 33.0, lng: -39.2 },
+                      { label: 'Sargasso Sea', lat: 33.0, lng: -68.0 },
+                      { label: 'Tibetan Changtang', lat: 33.2, lng: 88.5 },
+                      { label: 'Izu-Bonin Trench', lat: 32.8, lng: 142.1 },
+                    ]
+                  : [
+                      { label: 'Giza Great Pyramid', lat: 29.9792, lng: 31.1342 },
+                      { label: 'St. Peter’s Obelisk', lat: 41.9022, lng: 12.4573 },
+                      { label: 'Area 51 / Groom Lake', lat: 37.235, lng: -115.8111 },
+                      { label: 'Nazca Geoglyphs', lat: -14.739, lng: -75.13 },
+                    ]
+                ).map((spot) => (
                   <button
                     key={spot.label}
                     onClick={() => {

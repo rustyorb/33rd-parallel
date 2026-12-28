@@ -1,16 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
+import { BookOpen, Mic } from 'lucide-react';
 import { CircumglobalDock } from './components/CircumglobalDock';
 import { DossierPanel } from './components/DossierPanel';
 import { ExpeditionIndexModal } from './components/ExpeditionIndexModal';
+import { LiveVoiceGuide } from './components/LiveVoiceGuide';
 import {
   CameraCommand,
   ORBITAL_RANGE_METERS,
   SurfaceExplorer,
   SurfaceRenderMode,
 } from './components/SurfaceExplorer';
-import { PARALLEL_33_SITES, ParallelSite } from './data/parallel33Sites';
+import {
+  ALL_ATLAS_SITES,
+  CIRCUIT_LIST,
+  CIRCUITS,
+} from './data/circuitsRegistry';
+import { useGeminiLiveVoice } from './hooks/useGeminiLiveVoice';
 import { useLiveLocationIntel } from './hooks/useLiveLocationIntel';
+import { AtlasSite, CircuitId } from './types/atlas';
 import { CorridorMaskMode } from './utils/corridorGeometry';
 import { clampLatToBand } from './utils/geoMath';
 
@@ -35,10 +43,14 @@ function loadVisitedIds(): string[] {
 }
 
 const Parallel33Workspace: React.FC = () => {
+  const [activeCircuitId, setActiveCircuitId] =
+    useState<CircuitId>('parallel-33');
+  const [overlayCircuitIds, setOverlayCircuitIds] = useState<CircuitId[]>([]);
   const [renderMode, setRenderMode] = useState<SurfaceRenderMode>('3d');
   const [maskMode, setMaskMode] = useState<CorridorMaskMode>('isolated');
+  const [showArcs, setShowArcs] = useState<boolean>(true);
 
-  const [activeSite, setActiveSite] = useState<ParallelSite | null>(null);
+  const [activeSite, setActiveSite] = useState<AtlasSite | null>(null);
   const [freeCoord, setFreeCoord] = useState<{
     lat: number;
     lng: number;
@@ -53,6 +65,9 @@ const Parallel33Workspace: React.FC = () => {
   const [hudCollapsed, setHudCollapsed] = useState(false);
   const [dossierCollapsed, setDossierCollapsed] = useState(false);
   const [modalMode, setModalMode] = useState<'index' | 'search' | null>(null);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+
+  const activeCircuit = CIRCUITS[activeCircuitId];
 
   const seqRef = useRef(0);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand | null>(null);
@@ -60,11 +75,12 @@ const Parallel33Workspace: React.FC = () => {
   const dispatchCamera = useCallback(
     (
       cmd:
-        | { kind: 'orbital'; lng: number }
-        | { kind: 'site'; site: ParallelSite }
+        | { kind: 'orbital'; lng: number; lat?: number; range?: number }
+        | { kind: 'circuit'; camera: (typeof CIRCUITS)[CircuitId]['initialCamera'] }
+        | { kind: 'site'; site: AtlasSite }
         | { kind: 'point'; lat: number; lng: number; range?: number }
-        | { kind: 'longitude'; lng: number }
-        | { kind: 'orbit'; lat: number; lng: number; site: ParallelSite | null }
+        | { kind: 'longitude'; lng: number; lat?: number }
+        | { kind: 'orbit'; lat: number; lng: number; site: AtlasSite | null }
     ) => {
       seqRef.current += 1;
       setCameraCommand({ ...cmd, seq: seqRef.current } as CameraCommand);
@@ -85,7 +101,7 @@ const Parallel33Workspace: React.FC = () => {
     });
   }, []);
 
-  // Keyboard shortcuts: H toggles bottom dock, Escape closes modal, Left/Right steps tour
+  // Keyboard shortcuts: H toggles bottom dock, Escape closes modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -117,8 +133,50 @@ const Parallel33Workspace: React.FC = () => {
     activeSite?.placeQuery ?? null
   );
 
+  const handleSelectCircuit = useCallback(
+    (nextId: CircuitId) => {
+      const nextCircuit = CIRCUITS[nextId];
+      setActiveCircuitId(nextId);
+      setOverlayCircuitIds((prev) => prev.filter((id) => id !== nextId));
+      setTourActive(false);
+      setActiveSite(null);
+      setFreeCoord(null);
+      setShowArcs(true);
+      setCurrentLng(nextCircuit.initialCamera.lng);
+      if (renderMode === 'streetview') {
+        setRenderMode('3d');
+      }
+      dispatchCamera({ kind: 'circuit', camera: nextCircuit.initialCamera });
+    },
+    [renderMode, dispatchCamera]
+  );
+
+  const handleToggleOverlayCircuit = useCallback(
+    (overlayId: CircuitId) => {
+      if (overlayId === activeCircuitId) return;
+      setOverlayCircuitIds((prev) =>
+        prev.includes(overlayId)
+          ? prev.filter((id) => id !== overlayId)
+          : [...prev, overlayId]
+      );
+      setShowArcs(true);
+    },
+    [activeCircuitId]
+  );
+
+  const handleClearOverlays = useCallback(() => {
+    setOverlayCircuitIds([]);
+  }, []);
+
   const handleSelectSite = useCallback(
-    (site: ParallelSite) => {
+    (site: AtlasSite) => {
+      if (site.circuitId !== activeCircuitId) {
+        setActiveCircuitId(site.circuitId);
+        setOverlayCircuitIds((prev) =>
+          prev.filter((id) => id !== site.circuitId)
+        );
+        setShowArcs(true);
+      }
       setActiveSite(site);
       setFreeCoord(null);
       setCurrentLng(site.lng);
@@ -129,15 +187,17 @@ const Parallel33Workspace: React.FC = () => {
       }
       dispatchCamera({ kind: 'site', site });
     },
-    [markVisited, renderMode, dispatchCamera]
+    [activeCircuitId, markVisited, renderMode, dispatchCamera]
   );
 
   const handleSelectFreePoint = useCallback(
     (lat: number, lng: number, shouldZoom = true, label?: string) => {
-      const clamped = clampLatToBand(lat);
+      const resolvedLat = activeCircuit.restrictToBand33
+        ? clampLatToBand(lat)
+        : lat;
       setTourActive(false);
       setActiveSite(null);
-      setFreeCoord({ lat: clamped, lng, label });
+      setFreeCoord({ lat: resolvedLat, lng, label });
       setCurrentLng(lng);
       setDossierCollapsed(false);
       if (renderMode === 'streetview') {
@@ -146,13 +206,13 @@ const Parallel33Workspace: React.FC = () => {
       if (shouldZoom) {
         dispatchCamera({
           kind: 'point',
-          lat: clamped,
+          lat: resolvedLat,
           lng,
           range: label ? 12_000 : 28_000,
         });
       }
     },
-    [renderMode, dispatchCamera]
+    [activeCircuit.restrictToBand33, renderMode, dispatchCamera]
   );
 
   const handleRequestOrbitalView = useCallback(() => {
@@ -160,8 +220,12 @@ const Parallel33Workspace: React.FC = () => {
     if (renderMode === 'streetview') {
       setRenderMode('3d');
     }
-    dispatchCamera({ kind: 'orbital', lng: currentLng });
-  }, [renderMode, currentLng, dispatchCamera]);
+    if (activeCircuit.restrictToBand33) {
+      dispatchCamera({ kind: 'orbital', lng: currentLng });
+    } else {
+      dispatchCamera({ kind: 'circuit', camera: activeCircuit.initialCamera });
+    }
+  }, [activeCircuit, renderMode, currentLng, dispatchCamera]);
 
   const handleCycleMaskMode = useCallback(() => {
     setMaskMode((prev) => {
@@ -175,7 +239,11 @@ const Parallel33Workspace: React.FC = () => {
       setTourActive(false);
       return;
     }
-    const startSite = activeSite ?? PARALLEL_33_SITES[0];
+    const circuitSites = activeCircuit.sites;
+    const startSite =
+      activeSite && activeSite.circuitId === activeCircuit.id
+        ? activeSite
+        : circuitSites[0];
     setTourActive(true);
     setActiveSite(startSite);
     setFreeCoord(null);
@@ -186,86 +254,123 @@ const Parallel33Workspace: React.FC = () => {
       setRenderMode('3d');
     }
     dispatchCamera({ kind: 'site', site: startSite });
-  }, [tourActive, activeSite, markVisited, renderMode, dispatchCamera]);
+  }, [tourActive, activeCircuit, activeSite, markVisited, renderMode, dispatchCamera]);
 
   const handleStepStop = useCallback(
     (delta: number) => {
+      const circuitSites = activeCircuit.sites;
       const currentIdx = activeSite
-        ? PARALLEL_33_SITES.findIndex((s) => s.id === activeSite.id)
+        ? circuitSites.findIndex((s) => s.id === activeSite.id)
         : 0;
+      const safeIdx = currentIdx < 0 ? 0 : currentIdx;
       const nextIdx =
-        (currentIdx + delta + PARALLEL_33_SITES.length) %
-        PARALLEL_33_SITES.length;
-      const nextSite = PARALLEL_33_SITES[nextIdx];
+        (safeIdx + delta + circuitSites.length) % circuitSites.length;
+      const nextSite = circuitSites[nextIdx];
       handleSelectSite(nextSite);
     },
-    [activeSite, handleSelectSite]
+    [activeCircuit.sites, activeSite, handleSelectSite]
   );
+
+  const liveVoice = useGeminiLiveVoice({
+    activeCircuit,
+    activeSite,
+    overlayCircuitIds,
+    onSelectSite: handleSelectSite,
+    onSelectCircuit: handleSelectCircuit,
+    onToggleOverlayCircuit: handleToggleOverlayCircuit,
+    onReturnToOrbit: handleRequestOrbitalView,
+  });
 
   const isAtOrbitalAltitude = currentRange > 1_200_000;
 
   return (
     <div className="relative w-full h-full bg-[#060910] text-[#ece8df] overflow-hidden">
-      {/* Clean 3-Zone Top Bar (Brand | Nav Links | Primary Action) */}
-      <header className="fixed top-0 left-0 right-0 z-30 h-16 px-6 flex items-center justify-between gap-8 border-b border-white/10 bg-[#070a10]/94">
+      {/* Clean 3-Zone Top Bar (Brand | 5 Esoteric Circuit Tabs | Atlas + Primary Tour CTA) */}
+      <header className="fixed top-0 left-0 right-0 z-30 h-16 px-4 sm:px-6 flex items-center justify-between gap-4 border-b border-white/10 bg-[#070a10]/94">
         {/* Zone 1: Single-element display wordmark */}
         <button
           onClick={handleRequestOrbitalView}
-          className="font-display text-2xl font-semibold tracking-tight text-[#f7f2e8] hover:text-[#e8b959] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-[#f7f2e8] hover:text-[#e8b959] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           Parallel 33
         </button>
 
-        {/* Zone 2: Concise single-line navigation links */}
+        {/* Zone 2: 5 Selectable Global Esoteric Circuits (single-line, horizontally scrollable on compact viewports) */}
         <nav
-          aria-label="Primary navigation"
-          className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-400"
+          aria-label="Esoteric atlas circuits"
+          className="flex items-center gap-4 lg:gap-6 overflow-x-auto no-scrollbar py-1 min-w-0"
         >
+          {CIRCUIT_LIST.map((circuit) => {
+            const isActive = circuit.id === activeCircuitId;
+            return (
+              <button
+                key={circuit.id}
+                onClick={() => handleSelectCircuit(circuit.id)}
+                className={`inline-flex items-center gap-1.5 py-1.5 text-xs sm:text-[13px] font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  isActive
+                    ? 'text-[#f7f2e8]'
+                    : 'text-slate-400 border-transparent hover:text-[#f7f2e8]'
+                }`}
+                style={{
+                  borderBottomColor: isActive
+                    ? circuit.accentColor
+                    : 'transparent',
+                }}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: circuit.accentColor,
+                    opacity: isActive ? 1 : 0.45,
+                  }}
+                />
+                {circuit.shortLabel}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Zone 3: Voice Guide + Atlas Index Trigger + Single Primary Tour CTA */}
+        <div className="flex items-center gap-2 shrink-0">
           <button
-            onClick={handleRequestOrbitalView}
-            className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              isAtOrbitalAltitude && renderMode === '3d'
-                ? 'text-[#f7f2e8] border-[#d4a359]'
-                : 'border-transparent hover:text-[#f7f2e8]'
+            onClick={() => setVoiceOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              liveVoice.status === 'connected'
+                ? 'border-[#38e8b0]/50 bg-[#38e8b0]/12 text-[#b8fce5]'
+                : voiceOpen
+                  ? 'border-[#d4a359]/50 bg-[#d4a359]/12 text-[#f7dfa8]'
+                  : 'border-white/12 text-slate-300 hover:text-white hover:border-white/25'
             }`}
+            title="Real-time voice conversation with your Initiate’s Guide"
           >
-            Orbital View
-          </button>
-          <button
-            onClick={() => setRenderMode(renderMode === '2d' ? '3d' : '2d')}
-            className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              renderMode === '2d'
-                ? 'text-[#f7f2e8] border-[#d4a359]'
-                : 'border-transparent hover:text-[#f7f2e8]'
-            }`}
-          >
-            {renderMode === '2d' ? '2D Satellite' : '3D Earth'}
+            <Mic
+              className={`w-3.5 h-3.5 ${
+                liveVoice.status === 'connected'
+                  ? 'text-[#38e8b0]'
+                  : 'text-[#e8b959]'
+              }`}
+            />
+            <span className="hidden md:inline">
+              {liveVoice.status === 'connected' ? 'Live' : 'Voice'}
+            </span>
           </button>
           <button
             onClick={() => setModalMode('index')}
-            className="py-1 border-b-2 border-transparent hover:text-[#f7f2e8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-white/12 text-slate-300 hover:text-white hover:border-white/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title={`Browse all ${ALL_ATLAS_SITES.length} locations across all 7 esoteric circuits`}
           >
-            All 18 Sites
+            <BookOpen className="w-3.5 h-3.5 text-[#e8b959]" />
+            Atlas
           </button>
-          <button
-            onClick={() => setModalMode('search')}
-            className="py-1 border-b-2 border-transparent hover:text-[#f7f2e8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Search Band
-          </button>
-        </nav>
-
-        {/* Zone 3: Single primary action CTA */}
-        <div className="flex items-center gap-3 shrink-0">
           <button
             onClick={handleToggleTour}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-3.5 sm:px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tourActive
                 ? 'border border-[#d4a359]/60 bg-[#d4a359]/15 text-[#f7dfa8] hover:bg-[#d4a359]/25'
                 : 'bg-[#d4a359] text-[#090d14] hover:bg-[#e5b86e]'
             }`}
           >
-            {tourActive ? 'Exit Guided Tour' : 'Start Guided Tour'}
+            {tourActive ? 'Exit Tour' : 'Start Tour'}
           </button>
         </div>
       </header>
@@ -273,12 +378,18 @@ const Parallel33Workspace: React.FC = () => {
       {/* Main Full-Viewport Real Google 3D Earth Globe & 2D Satellite Canvas */}
       <main className="w-full h-full pt-16">
         <SurfaceExplorer
+          activeCircuit={activeCircuit}
+          overlayCircuitIds={overlayCircuitIds}
+          onToggleOverlayCircuit={handleToggleOverlayCircuit}
+          onClearOverlays={handleClearOverlays}
           activeSite={activeSite}
           freeCoord={freeCoord}
           renderMode={renderMode}
           onRenderModeChange={setRenderMode}
           maskMode={maskMode}
           onCycleMaskMode={handleCycleMaskMode}
+          showArcs={showArcs}
+          onToggleArcs={() => setShowArcs((v) => !v)}
           cameraCommand={cameraCommand}
           streetViewAvailable={intel.streetViewAvailable}
           streetViewPanoId={intel.streetViewPanoId}
@@ -295,6 +406,7 @@ const Parallel33Workspace: React.FC = () => {
 
       {/* Editorial Field Dossier Drawer */}
       <DossierPanel
+        activeCircuit={activeCircuit}
         isAtOrbitalAltitude={isAtOrbitalAltitude}
         activeSite={activeSite}
         freeCoord={freeCoord}
@@ -335,28 +447,51 @@ const Parallel33Workspace: React.FC = () => {
         }
       />
 
-      {/* Collapsible Unified Bottom 360° Circumglobal Scrubber Dock */}
+      {/* Collapsible Unified Bottom 360° Meridian Scrubber Dock */}
       <CircumglobalDock
+        activeCircuit={activeCircuit}
         collapsed={hudCollapsed}
         onToggleCollapse={() => setHudCollapsed((v) => !v)}
         currentLng={currentLng}
         activeSiteId={activeSite?.id ?? null}
         visitedIds={visitedIds}
         onSelectSite={handleSelectSite}
-        onJumpToLongitude={(_lat, lng) => {
+        onJumpToLongitude={(lat, lng) => {
           setCurrentLng(lng);
           if (renderMode === 'streetview') {
             setRenderMode('3d');
           }
-          dispatchCamera({ kind: 'longitude', lng });
+          dispatchCamera({ kind: 'longitude', lat, lng });
         }}
         onOpenSearch={() => setModalMode('search')}
       />
 
-      {/* Expedition Index & Live Places Corridor Search Modal */}
+      {/* Real-Time Gemini 4 Live Voice Guide Console */}
+      <LiveVoiceGuide
+        open={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
+        activeCircuit={activeCircuit}
+        activeSite={activeSite}
+        status={liveVoice.status}
+        voiceName={liveVoice.voiceName}
+        onVoiceNameChange={liveVoice.setVoiceName}
+        muted={liveVoice.muted}
+        onToggleMute={() => liveVoice.setMuted((m) => !m)}
+        isSpeaking={liveVoice.isSpeaking}
+        audioLevel={liveVoice.audioLevel}
+        errorMessage={liveVoice.errorMessage}
+        transcript={liveVoice.transcript}
+        onConnect={liveVoice.connect}
+        onDisconnect={liveVoice.disconnect}
+        onSendText={liveVoice.sendTextPrompt}
+        onClearTranscript={liveVoice.clearTranscript}
+      />
+
+      {/* Expedition Index & Live Places Search Modal */}
       {modalMode && (
         <ExpeditionIndexModal
           mode={modalMode}
+          activeCircuit={activeCircuit}
           currentLng={currentLng}
           activeSiteId={activeSite?.id ?? null}
           visitedIds={visitedIds}
@@ -391,7 +526,7 @@ export default function App() {
   return (
     <APIProvider
       apiKey={GOOGLE_MAPS_API_KEY}
-      version="beta"
+      version="weekly"
       libraries={['maps3d', 'maps', 'marker', 'places', 'elevation', 'streetView']}
       language="en"
       region="US"
