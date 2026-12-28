@@ -2,6 +2,7 @@ import express from 'express';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fromTheApp, fromThisComputer } from './ownComputer.ts';
 
 const ID = /^[0-9a-f-]{36}$/;
 const STORED = /^[0-9a-f-]{36}(\.[a-z0-9]{1,8})?$/;
@@ -28,12 +29,7 @@ export function investigationsApi(root: string): express.Router {
 
   // Private notes and scans: only this computer, unless the owner says otherwise.
   api.use((req, res, next) => {
-    const from = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
-    if (
-      process.env.SHARE_INVESTIGATIONS === '1' ||
-      from === '::1' ||
-      from.startsWith('127.')
-    ) {
+    if (process.env.SHARE_INVESTIGATIONS === '1' || fromThisComputer(req)) {
       next();
       return;
     }
@@ -43,9 +39,7 @@ export function investigationsApi(root: string): express.Router {
   });
   // Another website open in the same browser must not be able to write here.
   api.use((req, res, next) => {
-    const origin = req.headers.origin;
-    const own = [`http://${req.headers.host}`, `https://${req.headers.host}`];
-    if (req.method !== 'GET' && origin && !own.includes(origin)) {
+    if (req.method !== 'GET' && !fromTheApp(req.headers)) {
       res.status(403).json({ error: 'Investigations can only be changed from the app.' });
       return;
     }

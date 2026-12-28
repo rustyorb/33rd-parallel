@@ -6,14 +6,14 @@ import {
   PhoneOff,
   Radio,
   Send,
+  Settings,
   Trash2,
   X,
 } from 'lucide-react';
 import {
   LiveConnectionState,
   LiveTranscriptItem,
-  LiveVoiceName,
-} from '../hooks/useGeminiLiveVoice';
+} from '../hooks/useLiveVoice';
 import { AtlasSite, CircuitMeta } from '../types/atlas';
 
 interface LiveVoiceGuideProps {
@@ -22,27 +22,23 @@ interface LiveVoiceGuideProps {
   activeCircuit: CircuitMeta;
   activeSite: AtlasSite | null;
   status: LiveConnectionState;
-  voiceName: LiveVoiceName;
-  onVoiceNameChange: (voice: LiveVoiceName) => void;
+  voiceName: string;
+  voices: { id: string; name: string }[];
+  onVoiceNameChange: (voice: string) => void;
+  /** Set when the chosen service has no key yet. */
+  needsKey: boolean;
+  onOpenSettings: () => void;
   muted: boolean;
   onToggleMute: () => void;
   isSpeaking: boolean;
   audioLevel: number;
   errorMessage: string | null;
   transcript: LiveTranscriptItem[];
-  onConnect: (voice?: LiveVoiceName) => void;
+  onConnect: () => void;
   onDisconnect: () => void;
   onSendText: (text: string) => void;
   onClearTranscript: () => void;
 }
-
-const VOICES: Array<{ id: LiveVoiceName; label: string }> = [
-  { id: 'Charon', label: 'Charon' },
-  { id: 'Zephyr', label: 'Zephyr' },
-  { id: 'Fenrir', label: 'Fenrir' },
-  { id: 'Kore', label: 'Kore' },
-  { id: 'Puck', label: 'Puck' },
-];
 
 const QUICK_PROMPTS = [
   'Fly to Baalbek and explain the 1,000-ton stones',
@@ -58,7 +54,10 @@ export const LiveVoiceGuide: React.FC<LiveVoiceGuideProps> = ({
   activeSite,
   status,
   voiceName,
+  voices,
   onVoiceNameChange,
+  needsKey,
+  onOpenSettings,
   muted,
   onToggleMute,
   isSpeaking,
@@ -128,20 +127,28 @@ export const LiveVoiceGuide: React.FC<LiveVoiceGuideProps> = ({
             aria-label="Voice timbre"
             value={voiceName}
             onChange={(e) => {
-              const next = e.target.value as LiveVoiceName;
-              onVoiceNameChange(next);
+              onVoiceNameChange(e.target.value);
               if (isConnected) {
-                onConnect(next);
+                onConnect();
               }
             }}
-            className="bg-[#121825] border border-white/12 rounded-md px-2 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-[#d4a359]/60 cursor-pointer"
+            className="w-24 bg-[#121825] border border-white/12 rounded-md px-2 py-1 text-[11px] text-slate-200 focus:outline-none focus:border-[#d4a359]/60 cursor-pointer"
           >
-            {VOICES.map((v) => (
+            {voices.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.label}
+                {v.name}
               </option>
             ))}
           </select>
+
+          <button
+            onClick={onOpenSettings}
+            title="Voice settings"
+            aria-label="Voice settings"
+            className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+          >
+            <Settings className="w-3.5 h-3.5" />
+          </button>
 
           {transcript.length > 0 && (
             <button
@@ -203,7 +210,9 @@ export const LiveVoiceGuide: React.FC<LiveVoiceGuideProps> = ({
                   : muted
                     ? 'Mic muted'
                     : 'Listening live'
-                : 'Ready to converse'}
+                : needsKey
+                  ? 'Needs a key to speak'
+                  : 'Ready to converse'}
           </span>
         </div>
 
@@ -234,9 +243,16 @@ export const LiveVoiceGuide: React.FC<LiveVoiceGuideProps> = ({
               <PhoneOff className="w-3.5 h-3.5" />
               End
             </button>
+          ) : needsKey ? (
+            <button
+              onClick={onOpenSettings}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#d4a359] text-[#090d14] hover:bg-[#e5b86e] transition-colors cursor-pointer"
+            >
+              Add a key
+            </button>
           ) : (
             <button
-              onClick={() => onConnect()}
+              onClick={onConnect}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#d4a359] text-[#090d14] hover:bg-[#e5b86e] transition-colors cursor-pointer"
             >
               <Mic className="w-3.5 h-3.5" />
@@ -272,6 +288,8 @@ export const LiveVoiceGuide: React.FC<LiveVoiceGuideProps> = ({
                   onClick={() => {
                     if (isConnected) {
                       onSendText(prompt);
+                    } else if (needsKey) {
+                      onOpenSettings();
                     } else {
                       onConnect();
                     }

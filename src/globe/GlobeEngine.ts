@@ -606,7 +606,7 @@ export class GlobeEngine {
     const hd = this.cam.heading * RAD;
     const east = -dx * Math.cos(hd) + dy * Math.sin(hd);
     const north = dy * Math.cos(hd) + dx * Math.sin(hd);
-    this.cam.lat = Math.max(-85, Math.min(85, this.cam.lat + north * degPerPx));
+    this.cam.lat = Math.max(-89.99, Math.min(89.99, this.cam.lat + north * degPerPx));
     const lng =
       this.cam.lng + (east * degPerPx) / Math.max(0.25, Math.cos(this.cam.lat * RAD));
     this.cam.lng = ((((lng + 180) % 360) + 360) % 360) - 180;

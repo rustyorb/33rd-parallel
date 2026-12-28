@@ -48,6 +48,7 @@ interface DossierPanelProps {
   sunDate: Date;
   canNarrate: boolean;
   narrating: boolean;
+  narrationProblem: string | null;
   onToggleNarration: () => void;
   onFindLines: () => void;
 }
@@ -72,6 +73,7 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
   sunDate,
   canNarrate,
   narrating,
+  narrationProblem,
   onToggleNarration,
   onFindLines,
 }) => {
@@ -109,7 +111,8 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
   }
 
   const daylight = dawnDusk(lat, sunDate);
-  const sunrise = sunriseBearing(lat, subsolarPoint(sunDate).lat);
+  const sunLat = subsolarPoint(sunDate).lat;
+  const sunrise = sunriseBearing(lat, sunLat);
   const offset = offsetFrom33Km(lat);
   const sector = describeCorridorLocation(lat, lng);
   const circuitSites = activeCircuit.sites;
@@ -244,7 +247,9 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
                 <div className="font-mono-tabular text-[#ece8df] mt-0.5">
                   {daylight
                     ? `${Math.floor(daylight.dayHours)} h ${Math.round((daylight.dayHours % 1) * 60)} min`
-                    : 'Sun does not rise and set'}
+                    : lat * sunLat > 0
+                      ? 'Sun never sets'
+                      : 'Sun never rises'}
                 </div>
               </div>
               <div>
@@ -369,6 +374,12 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
               Lines through here
             </button>
           </div>
+        )}
+
+        {narrationProblem && (
+          <p role="alert" className="!mt-2 text-xs text-red-300">
+            {narrationProblem}
+          </p>
         )}
 
         {/* Curated Initiatic Dossier & Esoteric Transmission */}
