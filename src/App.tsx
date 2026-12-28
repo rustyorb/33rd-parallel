@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
-import { BookOpen, Magnet, Mic } from 'lucide-react';
+import { BookOpen, FolderOpen, Magnet, Mic } from 'lucide-react';
 import { CircumglobalDock } from './components/CircumglobalDock';
 import { DossierPanel } from './components/DossierPanel';
 import { ExpeditionIndexModal } from './components/ExpeditionIndexModal';
 import { LiveVoiceGuide } from './components/LiveVoiceGuide';
-import { LodestonePanel } from './components/LodestonePanel';
+import { InvestigationsModal } from './components/InvestigationsModal';
+import { LodestonePanel, LodestoneTab } from './components/LodestonePanel';
 import {
   CameraCommand,
   ORBITAL_RANGE_METERS,
@@ -19,13 +20,16 @@ import {
   CIRCUITS,
 } from './data/circuitsRegistry';
 import { useGeminiLiveVoice } from './hooks/useGeminiLiveVoice';
+import { useInvestigations } from './hooks/useInvestigations';
 import { useLinePlayer } from './hooks/useLinePlayer';
 import { useLiveLocationIntel } from './hooks/useLiveLocationIntel';
 import { useNarrator } from './hooks/useNarrator';
 import { AtlasSite, CircuitId } from './types/atlas';
+import { Investigation } from './types/investigation';
 import { AtlasLine, pointOnLine, toLatLng } from './utils/alignments';
 import { CorridorMaskMode } from './utils/corridorGeometry';
 import { clampLatToBand } from './utils/geoMath';
+import { lineOf } from './utils/investigations';
 
 const STORAGE_VISITED_KEY = 'parallel33_visited_sites_v1';
 
@@ -71,7 +75,10 @@ const Parallel33Workspace: React.FC = () => {
   const [modalMode, setModalMode] = useState<'index' | 'search' | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
 
-  const [lodestone, setLodestone] = useState<'strongest' | 'site' | 'pairs' | null>(null);
+  const [lodestone, setLodestone] = useState<LodestoneTab | null>(null);
+  const [angle, setAngle] = useState({ deg: 33, within: 0.25 });
+  const investigations = useInvestigations();
+  const [caseFile, setCaseFile] = useState<{ id: string | null } | null>(null);
   const [line, setLine] = useState<AtlasLine | null>(null);
   const linePlayer = useLinePlayer();
   const stopLine = linePlayer.stop;
@@ -125,6 +132,10 @@ const Parallel33Workspace: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      if (caseFile) {
+        if (e.key === 'Escape') setCaseFile(null);
+        return;
+      }
       if (
         target &&
         (target.tagName === 'INPUT' ||
@@ -144,7 +155,7 @@ const Parallel33Workspace: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [modalMode]);
+  }, [modalMode, caseFile]);
 
   const inspectedLat = activeSite?.lat ?? freeCoord?.lat ?? null;
   const inspectedLng = activeSite?.lng ?? freeCoord?.lng ?? null;
@@ -238,6 +249,24 @@ const Parallel33Workspace: React.FC = () => {
       linePlayer.play(next);
     },
     [handleShowLine, linePlayer.play]
+  );
+
+  const handleShowInvestigation = useCallback(
+    (item: Investigation) => {
+      setCaseFile(null);
+      setVoiceOpen(false);
+      if (item.finding.kind === 'angle') {
+        setAngle({ deg: item.finding.deg, within: item.finding.within });
+        setLodestone('pairs');
+        return;
+      }
+      if (item.finding.kind === 'pair') {
+        setAngle((a) => ({ ...a, deg: (item.finding as { targetDeg: number }).targetDeg }));
+        setLodestone('pairs');
+      }
+      handleShowLine(lineOf(item));
+    },
+    [handleShowLine]
   );
 
   const shownSites = useMemo(
@@ -474,6 +503,15 @@ const Parallel33Workspace: React.FC = () => {
             </span>
           </button>
           <button
+            onClick={() => setCaseFile({ id: investigations.items[0]?.id ?? null })}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-white/12 text-slate-300 hover:text-white hover:border-white/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title="Your investigations: sources, dates and explanations"
+            aria-label="Investigations"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-[#e8b959]" />
+            <span className="hidden xl:inline">Investigations</span>
+          </button>
+          <button
             onClick={() => setModalMode('index')}
             className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-white/12 text-slate-300 hover:text-white hover:border-white/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             title={`Browse all ${ALL_ATLAS_SITES.length} locations across all 7 esoteric circuits`}
@@ -536,7 +574,18 @@ const Parallel33Workspace: React.FC = () => {
                 line={line}
                 playingId={linePlayer.playingId}
                 hitIndex={linePlayer.hitIndex}
-                initialTab={lodestone}
+                tab={lodestone}
+                onTabChange={setLodestone}
+                deg={angle.deg}
+                within={angle.within}
+                onAngleChange={(deg, within) => setAngle({ deg, within })}
+                onInvestigate={(finding) =>
+                  setCaseFile({ id: investigations.open(finding).id })
+                }
+                investigations={investigations.items.length}
+                onOpenInvestigations={() =>
+                  setCaseFile({ id: investigations.items[0]?.id ?? null })
+                }
                 onShowLine={handleShowLine}
                 onPlay={handlePlayLine}
                 onStop={stopLine}
@@ -644,6 +693,16 @@ const Parallel33Workspace: React.FC = () => {
         onSendText={liveVoice.sendTextPrompt}
         onClearTranscript={liveVoice.clearTranscript}
       />
+
+      {caseFile && (
+        <InvestigationsModal
+          store={investigations}
+          openId={caseFile.id}
+          onOpen={(id) => setCaseFile({ id })}
+          onShow={handleShowInvestigation}
+          onClose={() => setCaseFile(null)}
+        />
+      )}
 
       {/* Expedition Index & Live Places Search Modal */}
       {modalMode && (

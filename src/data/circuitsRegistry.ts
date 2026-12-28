@@ -79,6 +79,8 @@ function mergeCircuitSites(...groups: AtlasSite[][]): AtlasSite[] {
   return foldRepeats(groups.flat()).map((site, idx) => ({
     ...site,
     stopNumber: idx + 1,
+    // "Node 28" follows its station number. Degrees 1 to 33 are the first list's own numbering.
+    degreeTitle: site.degreeTitle.replace(/^(?!Degree)([A-Z]\w+) \d+(?= ·)/, `$1 ${idx + 1}`),
   }));
 }
 

@@ -87,6 +87,25 @@ export function siteVec(site: AtlasSite): Vec3 {
   return v;
 }
 
+const placeCache = new WeakMap<AtlasSite[], Map<AtlasSite, number>>();
+/** Numbers the places: a site within SAME_PLACE_KM of an earlier place's first site joins it. */
+export function placeIds(sites: AtlasSite[]): Map<AtlasSite, number> {
+  let ids = placeCache.get(sites);
+  if (!ids) {
+    ids = new Map();
+    const near = Math.cos(SAME_PLACE_KM / EARTH_RADIUS_KM);
+    const firsts: Vec3[] = [];
+    for (const site of sites) {
+      const v = siteVec(site);
+      let id = firsts.findIndex((f) => dot(f, v) > near);
+      if (id < 0) id = firsts.push(v) - 1;
+      ids.set(site, id);
+    }
+    placeCache.set(sites, ids);
+  }
+  return ids;
+}
+
 /** Pole of the great circle leaving a point at a compass bearing. */
 export function poleFromBearing(lat: number, lng: number, bearingDeg: number): Vec3 {
   const p = toVec(lat, lng);
@@ -142,22 +161,22 @@ export function buildLine(
   }
 
   const origin = on.length ? on[startIdx].deg : 0;
+  const ids = placeIds(sites);
+  const byPlace = new Map<number, LineHit>();
   const hits: LineHit[] = [];
   for (let k = 0; k < on.length; k++) {
     const o = on[(startIdx + k) % on.length];
-    const home = hits.find(
-      (h) =>
-        angleDeg(siteVec(h.site), siteVec(o.site)) * RAD * EARTH_RADIUS_KM <
-        SAME_PLACE_KM
-    );
+    const home = byPlace.get(ids.get(o.site)!);
     if (home) home.also.push(o.site);
     else {
-      hits.push({
+      const hit: LineHit = {
         site: o.site,
         also: [],
         alongDeg: (o.deg - origin + 360) % 360,
         offKm: o.offKm,
-      });
+      };
+      hits.push(hit);
+      byPlace.set(ids.get(o.site)!, hit);
     }
   }
 
@@ -315,7 +334,6 @@ export function pairsAtAngle(
 }
 
 const SITE_ANGLES: Array<{ deg: number; label: string }> = [
-  { deg: 33, label: '33° away' },
   { deg: 60, label: 'Sixth of the globe, 60°' },
   { deg: 72, label: 'Pentagon, 72°' },
   { deg: 90, label: 'Quarter turn, 90°' },
@@ -324,13 +342,17 @@ const SITE_ANGLES: Array<{ deg: number; label: string }> = [
   { deg: 180, label: 'Far side of the Earth' },
 ];
 
-/** For one site: the atlas site that sits nearest to each notable angle from it. */
-export function sitePartners(site: AtlasSite, sites: AtlasSite[]) {
+/** For one site: the atlas site nearest to your chosen angle from it, then to each notable one. */
+export function sitePartners(site: AtlasSite, sites: AtlasSite[], chosenDeg: number) {
   const p = siteVec(site);
   const others = sites
     .filter((s) => s.id !== site.id)
     .map((s) => ({ site: s, deg: angleDeg(p, siteVec(s)) }));
-  return SITE_ANGLES.map(({ deg, label }) => {
+  const angles = [
+    { deg: chosenDeg, label: `${chosenDeg}° away` },
+    ...SITE_ANGLES.filter((a) => Math.abs(a.deg - chosenDeg) > 0.05),
+  ];
+  return angles.map(({ deg, label }) => {
     const m = others.reduce((best, o) =>
       Math.abs(o.deg - deg) < Math.abs(best.deg - deg) ? o : best
     );

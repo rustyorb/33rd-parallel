@@ -12,6 +12,16 @@
 - **Tour** reads each stop aloud with the browser's own voice, circles it and moves on by itself.
 - **Search** covers the atlas and typed coordinates when there is no Google key.
 
+## What the `controls` branch added
+- **Duplicates folded** (`SAME_ENTRY` in `src/data/circuitsRegistry.ts`): five places written up twice in one circuit are one entry with both texts. Greenfield, Indiana (1978) added: 357 sites now. A test fails if a repeat comes back.
+- **Any target angle** in Lodestone, typed or from presets.
+- **The control** (`src/utils/control.ts`, `src/workers/control.worker.ts`, `src/hooks/useControl.ts`): shuffles the atlas up to 10,000 times in web workers.
+  - A place moves by a random distance (Rayleigh, default 200 km) but keeps its continent (`src/data/continents.ts`, half-degree grid) or stays at sea; Parallel 33 sites keep the 32 to 34°N band; sites within 40 km move as one place.
+  - A line's score is the Poisson tail of its places against the average for its direction. The score only ranks: how unusual it is comes from comparing it with the best score in each shuffled atlas, which allows for having searched every line.
+  - Pair separations are stored in 0.05° bins per atlas, so another angle or tolerance needs no new run.
+  - It leans cautious. Fed 32 atlases that were already shuffled, it called none of them unusual at 1 in 20, because the average is taken from copies scattered around the real places.
+- **Investigations** (`investigationsApi.ts`, `src/hooks/useInvestigations.ts`, `src/components/InvestigationsModal.tsx`): one folder each under `investigations/` (ignored by git) with `investigation.json` and the attached files. Delete moves the folder to `investigations/deleted`. The app is served on the local network, but this API answers only the computer it runs on unless `SHARE_INVESTIGATIONS=1`. A save names the version it started from, and an older window gets a 409 instead of overwriting a newer one.
+
 ## How the globe draws
 - No depth buffer. Everything is painted in `renderOrder`, and the shaders hide what is behind the horizon.
 - Tiles: `TileLayer.ts`. The host leaves some requests hanging, so each one times out early (3, 6, then 12 s) and is asked for again. Middle of the view loads first.

@@ -429,6 +429,39 @@ export const WAVE3_UAP_SITES: AtlasSite[] = [
     camera3D: { altitude: 0, range: 48000, tilt: 42, heading: 70 },
     defaultZoom2D: 10,
   },
+  // Sources: UFO Report, October 1980 (through ICCRA); WTTV Channel 4 news, November 1978; the
+  // Greenfield Daily Reporter, 24 November 1978. The farm is not located publicly, so the marker
+  // is on the town. Some accounts give 3 November.
+  {
+    id: 'uap-greenfield-1978',
+    circuitId: 'uap-files',
+    stopNumber: 48,
+    degreeTitle: 'Case 48 · The Woven Circle',
+    name: 'Greenfield — 1978 Farm Field Encounter',
+    shortName: 'Greenfield 1978',
+    region: 'Hancock County, Indiana',
+    country: 'United States',
+    lat: 39.785,
+    lng: -85.7694,
+    category: 'uap',
+    correspondences: ['November 8, 1978', '44-Foot Circle', 'CUFOS Field Case'],
+    wtfHook:
+      'Two sisters watched a huge, silent, grey-green craft hang over the field behind their farmhouse. By morning there was a 44-foot circle below where it had been, the weeds woven together and bent over six inches off the ground.',
+    esotericTransmission:
+      'Around nine in the evening on November 8, 1978, **Cindy Bridges** stepped out for firewood and saw a fiery light coming down toward the bean field. She screamed for her sister, **Cathy Wilfong**, and the dog went wild. They described three sections like a rectangle, its two ends angled at the ground, with two white lights and one red, moving sideways over the barn *as if in slow motion* and making no sound at all. The power had already failed around seven. Their mother, driving over, reported seeing the lights from miles away. The sheriff’s men arrived after it had gone and suggested a helicopter. Then came daylight and the circle: weeds unbroken, matted so tightly that lifting one part lifted the rest, and close by a path of the same kind that **began and ended nowhere**. The Center for UFO Studies sent investigator **Allan Hendry**, and called it one of its two most significant sightings of the year.',
+    summary:
+      'Farm country in Hancock County, east of Indianapolis. The marker stands on the town; the farm itself was in the north-central part of the county.',
+    significance:
+      'Two witnesses at close range, a trace on the ground, a CUFOS investigation and television footage of the sisters from the same month, in the middle of the 1978 Indiana wave.',
+    facts: [
+      { label: 'Date', value: 'November 8, 1978' },
+      { label: 'Ground Trace', value: '44 ft circle, woven' },
+      { label: 'Investigated By', value: 'CUFOS & MUFON' },
+    ],
+    placeQuery: 'Greenfield Indiana',
+    camera3D: { altitude: 270, range: 6500, tilt: 50, heading: 0 },
+    defaultZoom2D: 13,
+  },
 ];
 
 export const WAVE3_UAP_ARCS: CircuitArc[] = [
