@@ -5,7 +5,7 @@
 <p align="center"><em>What if you could ask the whole Earth which of its strangest places line up?</em></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/361_places-d4a359?style=for-the-badge&labelColor=090d16" alt="361 places">
+  <img src="https://img.shields.io/badge/357_places-d4a359?style=for-the-badge&labelColor=090d16" alt="357 places">
   <img src="https://img.shields.io/badge/7_circuits-38b2e8?style=for-the-badge&labelColor=090d16" alt="7 circuits">
   <img src="https://img.shields.io/badge/no_key_needed-2fbf8f?style=for-the-badge&labelColor=090d16" alt="No key needed">
   <img src="https://img.shields.io/badge/live_sun-a78bfa?style=for-the-badge&labelColor=090d16" alt="Live sun">
@@ -14,6 +14,8 @@
 <p align="center">
   <a href="#open-the-atlas">Open the atlas</a> &nbsp;|&nbsp;
   <a href="#lodestone">Lodestone</a> &nbsp;|&nbsp;
+  <a href="#the-control">The control</a> &nbsp;|&nbsp;
+  <a href="#investigations">Investigations</a> &nbsp;|&nbsp;
   <a href="#a-look-around">A look around</a> &nbsp;|&nbsp;
   <a href="#the-seven-circuits">The seven circuits</a> &nbsp;|&nbsp;
   <a href="#questions">Questions</a> &nbsp;|&nbsp;
@@ -52,19 +54,57 @@ Then press play. A light runs the line and sounds a bell at every place it cross
 <p align="center">
   <img src="docs/readme/line.webp" alt="A light travelling along the line from Teotihuacan to Umm el-Jimal" width="100%">
 </p>
-<p align="center"><sub>A real run at real speed: Teotihuacan to Umm el-Jimal, 12,523 km, 25 places, all seven circuits.</sub></p>
+<p align="center"><sub>A real run at real speed: Teotihuacan to Umm el-Jimal, 12,523 km, 26 places, all seven circuits.</sub></p>
 
 ### What it has turned up
 
 | Find | Places | The thread |
 |:--|:-:|:--|
-| **St. Helena Island to Nimitz Tic-Tac** | 26 | The strongest line in the atlas. It runs inside the 33rd parallel band, by way of Socorro 1964 |
-| **Teotihuacan to Umm el-Jimal** | 25 | Pascagoula, Stone Mountain, the Pentagon, Skellig Michael, Chalice Well, Palmanova, Samothrace |
+| **Teotihuacan to Umm el-Jimal** | 26 | The busiest line in the atlas: Pascagoula, Stone Mountain, the Pentagon, Skellig Michael, Stonehenge, Samothrace |
+| **Catalina to St. Helena Island** | 25 | Runs inside the 33rd parallel band, by way of Trinity Site |
+| **Voronezh to Adam’s Calendar** | 16 | Down through Baalbek, Megiddo, Temple Mount and Petra to Great Zimbabwe. 6.6 places is usual for that direction |
 | **Midwinter sunrise at Chalice Well** | 12 | Follow the bearing of that sunrise, 128.0°, and it passes Stonehenge |
 | **Temple Mount and the Carnac Stones** | 2 | 33.0005° apart, measured from the centre of the Earth |
 | **Martand Sun Temple and Angkor Wat** | 2 | 32.9988° apart |
 
-<sub>Found with the default width of 50 km across all 361 sites. Sites within 40 km of each other count as one place.</sub>
+<sub>Found with the default width of 50 km across all 357 sites. Sites within 40 km of each other count as one place.</sub>
+
+### Any angle
+
+33° is only where it starts. Pick 13°, 19.5°, 23.5°, 51°, 72°, 108° or 137.5°, or type any angle you like, and Lodestone lists the pairs of places that sit that far apart.
+
+<p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
+
+## The control
+
+Places crowd together, so some lines are busy only because of where people built. The **Control** tab takes that out. It shuffles the whole atlas thousands of times, searches every copy the way it searches yours, and shows what is still unusual.
+
+<p align="center">
+  <img src="docs/readme/control.webp" alt="The control tab beside a line running from Voronezh through the Levant to southern Africa" width="100%">
+</p>
+<p align="center"><sub>2,500 shuffled atlases, seed 33. Voronezh to Adam’s Calendar passes 16 places where 6.6 is usual. 58 of the 2,500 have any line standing that far above its geography.</sub></p>
+
+- **What stays the same:** every place keeps its continent, or stays at sea (small islands count as sea). Parallel 33 sites stay between 32°N and 34°N. Places that share a spot move together, so crowded regions stay crowded.
+- **What changes:** where each place sits, by about 200 km unless you choose another distance.
+- **Lines:** each one is compared with what its own direction usually passes, then with the best line in every shuffled atlas.
+- **Angles:** a chart of every angle from 1° to 179°, with your pairs against the shuffled ones. Click a peak to go to it.
+- **Seed:** the same number gives the same shuffled atlases again.
+
+<p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
+
+## Investigations
+
+Found something? **Investigate this** turns any line, pair or angle into a file of its own.
+
+<p align="center">
+  <img src="docs/readme/investigation.webp" alt="An investigation with its finding, notes, source documents and dates" width="100%">
+</p>
+
+- **Source documents:** links, or files copied into the investigation.
+- **Historical dates:** sorted from BCE to now. The ones already in the dossiers come in with one click.
+- **Competing explanations:** side by side, each with what speaks for it and against it.
+
+They save as you type, as plain files in `investigations/` on the computer that runs the app. Git ignores that folder, and only that computer can open them. To reach them from another one on your network, put `SHARE_INVESTIGATIONS=1` in `.env`.
 
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
 
@@ -93,9 +133,9 @@ Then press play. A light runs the line and sounds a bell at every place it cross
 
 | Circuit | Places | What it follows |
 |:--|:-:|:--|
-| **Parallel 33** | 120 | The unbroken band from 32°N to 34°N, all the way around |
-| **UAP and crash retrievals** | 47 | Crash, radar and intercept cases |
-| **The Sovereign Triad** | 36 | London, the Vatican, Washington, and the meridian capitals |
+| **Parallel 33** | 116 | The unbroken band from 32°N to 34°N, all the way around |
+| **UAP and crash retrievals** | 48 | Crash, radar and intercept cases |
+| **The Sovereign Triad** | 35 | London, the Vatican, Washington, and the meridian capitals |
 | **Ley lines and great circles** | 46 | Giza to Nazca, St. Michael, the 31°E meridian, Bermuda, Montauk |
 | **Star forts** | 38 | Geometric bastions across Europe, the Americas, Africa, India and the Pacific |
 | **Dragon lines** | 38 | Longmai, plumed serpents, Pendragon, Potala, the Rainbow Serpent |
@@ -115,7 +155,7 @@ Lay any of them over each other with **Overlays**.
 - **Probe:** click anywhere on the globe to go there.
 - **Orbit 360°:** circle the place you are looking at.
 - **The strip at the bottom:** all 360° of longitude, with the places, the night side and the dawn. Click it to travel.
-- **Keys:** <kbd>L</kbd> opens Lodestone, <kbd>H</kbd> hides the controls, <kbd>Esc</kbd> closes the atlas list.
+- **Keys:** <kbd>L</kbd> opens Lodestone, <kbd>H</kbd> hides the controls, <kbd>Esc</kbd> closes the atlas list and the investigations.
 
 </details>
 
@@ -163,10 +203,12 @@ You decide. The slider runs from 5 to 150 km. Narrow it and only the tightest li
 |:--|:--|
 | `src/data/` | The places. Add one and every line is searched again with it |
 | `src/utils/alignments.ts` | The line finder. A great circle is stored as one arrow at right angles to it, so testing a place is a single dot product |
+| `src/utils/control.ts` | The control: shuffling, scoring and the angle scan. It runs on up to twelve processor threads |
+| `investigationsApi.ts` | Where investigations are read and written |
 | `src/utils/sun.ts` | Where the sun is, and the bearing it rises on |
 | `src/globe/` | The globe: camera, light, satellite tiles |
 | `src/hooks/useLinePlayer.ts` | The music |
-| `tests/` | `npm test` checks the lines against brute force and the sun against known sunrises |
+| `tests/` | `npm test` checks the lines against brute force, the shuffled atlases against their rules, and the sun against known sunrises |
 
 ## Credits
 

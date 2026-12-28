@@ -25,6 +25,7 @@ import {
   offsetFrom33Km,
   solarOffsetLabel,
 } from '../utils/geoMath';
+import { richText } from '../utils/richText';
 import { dawnDusk, subsolarPoint, sunriseBearing } from '../utils/sun';
 
 interface DossierPanelProps {
@@ -49,31 +50,6 @@ interface DossierPanelProps {
   narrating: boolean;
   onToggleNarration: () => void;
   onFindLines: () => void;
-}
-
-/**
- * Safely parses **bold** and `tabular` inline spans in esoteric transmissions
- * into pure React nodes without raw HTML injection.
- */
-function renderTransmissionText(text: string): React.ReactNode[] {
-  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return tokens.map((token, idx) => {
-    if (token.startsWith('**') && token.endsWith('**')) {
-      return (
-        <strong key={idx} className="font-semibold text-[#f7f2e8]">
-          {token.slice(2, -2)}
-        </strong>
-      );
-    }
-    if (token.startsWith('`') && token.endsWith('`')) {
-      return (
-        <span key={idx} className="font-mono-tabular text-[#e8b959]">
-          {token.slice(1, -1)}
-        </span>
-      );
-    }
-    return <React.Fragment key={idx}>{token}</React.Fragment>;
-  });
 }
 
 export const DossierPanel: React.FC<DossierPanelProps> = ({
@@ -411,7 +387,7 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
                 What is that doing there?
               </div>
               <p className="text-sm leading-relaxed text-[#f4efe4] font-medium">
-                {activeSite.wtfHook}
+                {richText(activeSite.wtfHook)}
               </p>
             </div>
 
@@ -425,15 +401,17 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
                 {String(activeSite.stopNumber).padStart(2, '0')} of{' '}
                 {circuitSites.length}
               </div>
-              <p className="text-[13.5px] leading-relaxed text-[#ede6d8]">
-                {renderTransmissionText(activeSite.esotericTransmission)}
-              </p>
+              {activeSite.esotericTransmission.split('\n\n').map((paragraph) => (
+                <p key={paragraph} className="text-[13.5px] leading-relaxed text-[#ede6d8]">
+                  {richText(paragraph)}
+                </p>
+              ))}
             </div>
 
             {/* Grounded Field Context */}
             <div className="space-y-2 pt-3 border-t border-white/8 text-[13px] leading-relaxed text-slate-400">
-              <p>{activeSite.summary}</p>
-              <p className="text-slate-500">{activeSite.significance}</p>
+              <p>{richText(activeSite.summary)}</p>
+              <p className="text-slate-500">{richText(activeSite.significance)}</p>
             </div>
 
             {/* Key Facts */}
@@ -562,9 +540,11 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
 
           <div className="text-center min-w-0">
             <div className="text-[11px] font-mono-tabular text-slate-400">
-              {visitedInCircuit}/{circuitSites.length} in{' '}
-              {activeCircuit.shortLabel}
+              {currentIdx >= 0
+                ? `${currentIdx + 1} of ${circuitSites.length}`
+                : activeCircuit.shortLabel}
             </div>
+            <div className="text-[10px] text-slate-500">{visitedInCircuit} visited</div>
             {nextSite && distToNextKm !== null && (
               <div className="text-[10px] text-slate-500 truncate">
                 Next: {nextSite.shortName} ({distToNextKm.toLocaleString()} km)

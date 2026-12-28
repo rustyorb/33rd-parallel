@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Modality, Type, type FunctionDeclaration } from '@google/genai';
 import { WebSocket, WebSocketServer } from 'ws';
+import { investigationsApi } from './investigationsApi.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -142,6 +143,8 @@ function sendJson(ws: WebSocket, payload: Record<string, unknown>): void {
 
 async function createAppServer(): Promise<http.Server> {
   const app = express();
+  // Before the general JSON reader: attached documents arrive as raw bytes.
+  app.use('/api/investigations', investigationsApi(path.join(__dirname, 'investigations')));
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => {

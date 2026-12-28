@@ -60,12 +60,16 @@ function runCommand(engine: GlobeEngine, cmd: CameraCommand, range: number) {
     case 'site': {
       // Satellite pixels are about 10 m, so stay high enough for them to read as a place.
       const { site } = cmd;
+      // A star fort is a drawing on the ground: go lower and look straight down on it.
+      const fort = site.category === 'star-fort';
       return engine.flyTo(
         {
           lat: site.lat,
           lng: site.lng,
-          range: Math.max(site.camera3D.range * 2, 7_000),
-          tilt: Math.min(site.camera3D.tilt, 55),
+          range: fort
+            ? Math.max(site.camera3D.range * 1.8, 1_600)
+            : Math.max(site.camera3D.range * 2, 7_000),
+          tilt: Math.min(site.camera3D.tilt, fort ? 20 : 55),
           heading: site.camera3D.heading,
         },
         2600
