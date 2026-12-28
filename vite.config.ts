@@ -6,6 +6,9 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // The server reads .env and hands the page what it needs (/config.js). Were Vite to watch
+    // the file as well, saving a key in Settings would restart it.
+    envDir: false,
     plugins: [
       react(),
       tailwindcss(),

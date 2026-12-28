@@ -8,15 +8,38 @@ import { SURFACE_GLSL, SurfaceUniforms, toThree } from './surface';
  * (CC BY 4.0, paler), and change the credit to "2016 & 2017".
  */
 const tileUrl = (z: number, x: number, y: number) =>
-  `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/${z}/${y}/${x}.jpg`;
+  isIce(z, y)
+    ? iceUrl(z, x, y)
+    : `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/${z}/${y}/${x}.jpg`;
+
+/** Tiles wholly south of 60°S. EOxCloudless has nothing but blanks for Antarctica. */
+const isIce = (z: number, y: number) => y / 2 ** z >= 0.7095;
+
+/**
+ * Landsat Image Mosaic of Antarctica, 1999 to 2003, 15 m per pixel, public domain. Drawn on
+ * request by the USGS: a 1 km overview from afar, the natural colour scenes up close. It is
+ * see-through where there is no picture, so the globe shows there.
+ */
+const iceUrl = (z: number, x: number, y: number) => {
+  const half = 20037508.342789244;
+  const w = (2 * half) / 2 ** z;
+  const bbox = [x * w - half, half - (y + 1) * w, (x + 1) * w - half, half - y * w];
+  const layers = z < 8 ? '31' : '62,63,64,65,66,67';
+  return (
+    'https://nimbus.cr.usgs.gov/arcgis/rest/services/Antarctica/USGS_EROS_Antarctica_LANDSAT/MapServer/export' +
+    `?bbox=${bbox}&bboxSR=3857&imageSR=3857&size=256,256&format=png24&transparent=true&layers=show:${layers}&f=image`
+  );
+};
 
 export const TILE_CREDIT = {
-  text: 'EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)',
+  text: 'EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024), USGS Landsat Image Mosaic of Antarctica',
   href: 'https://cloudless.eox.at',
 };
 
 const MIN_Z = 2;
 const MAX_Z = 14;
+/** One pixel is already finer than the 15 m picture here. */
+const MAX_ICE_Z = 12;
 /** Split a tile once it covers more screen pixels than this. */
 const SPLIT_PX = 420;
 const MAX_LOADING = 10;
@@ -27,6 +50,7 @@ const STEP_LEVELS = new Set([2, 5, 8, 11]);
  * tile that is quick a moment later. So give up early and ask again, waiting longer each time.
  */
 const TIMEOUTS_MS = [3000, 6000, 12000];
+const ICE_TIMEOUT_MS = 15000;
 const RETRY_MS = 500;
 const MAX_KEPT = 320;
 const GRID = 12;
@@ -72,7 +96,7 @@ export class TileLayer {
     const groundPx = (range * 0.63) / viewHeight;
     const metresAtZ0 = (40_075_000 * Math.cos((lat * Math.PI) / 180)) / 256;
     const fine = Math.min(
-      MAX_Z,
+      lat < -60 ? MAX_ICE_Z : MAX_Z,
       Math.max(MIN_Z, Math.ceil(Math.log2(metresAtZ0 / groundPx)))
     );
     const queue: { tile: Tile; order: number }[] = [];
@@ -139,7 +163,8 @@ export class TileLayer {
       wanted.push(t);
       const near = Math.max(camDist - 1, cam.distanceTo(t.center) - t.radius);
       const px = ((t.radius * Math.SQRT2) / near) * pxPerUnit;
-      const split = z < MAX_Z && (z < MIN_Z || px > SPLIT_PX);
+      const split =
+        z < (isIce(z, y) ? MAX_ICE_Z : MAX_Z) && (z < MIN_Z || px > SPLIT_PX);
       if (!split || STEP_LEVELS.has(z)) needed.push(t);
       if (split) {
         for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
@@ -208,7 +233,11 @@ export class TileLayer {
     this.loading++;
     try {
       const res = await fetch(tileUrl(t.z, t.x, t.y), {
-        signal: AbortSignal.timeout(TIMEOUTS_MS[Math.min(t.failures, TIMEOUTS_MS.length - 1)]),
+        signal: AbortSignal.timeout(
+          isIce(t.z, t.y)
+            ? ICE_TIMEOUT_MS
+            : TIMEOUTS_MS[Math.min(t.failures, TIMEOUTS_MS.length - 1)]
+        ),
       });
       if (!res.ok) throw new Error(`tile ${res.status}`);
       const bitmap = await createImageBitmap(await res.blob(), { imageOrientation: 'flipY' });
@@ -278,7 +307,8 @@ export class TileLayer {
           varying vec3 vN;
           ${SURFACE_GLSL}
           void main() {
-            gl_FragColor = vec4(surface(texture2D(uMap, vUv).rgb, vec3(0.0), normalize(vN)), uTile);
+            vec4 map = texture2D(uMap, vUv);
+            gl_FragColor = vec4(surface(map.rgb, vec3(0.0), normalize(vN)), uTile * map.a);
           }
         `,
       })

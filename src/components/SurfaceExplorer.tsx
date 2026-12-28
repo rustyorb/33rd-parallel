@@ -1228,7 +1228,7 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
                 ? 'bg-[#d4a359] text-[#090d14]'
                 : 'text-slate-300 hover:text-white hover:bg-white/10'
             }`}
-            title={HAS_GOOGLE ? 'Google photorealistic 3D' : 'Needs a Google Maps key in .env'}
+            title={HAS_GOOGLE ? 'Google photorealistic 3D' : 'Needs a Google Maps key: add one in Settings'}
           >
             <Globe className="w-3.5 h-3.5" />
             {map3dError ? 'Retry 3D' : 'Google 3D'}
@@ -1242,7 +1242,7 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
                 ? 'bg-[#d4a359] text-[#090d14]'
                 : 'text-slate-300 hover:text-white hover:bg-white/10'
             }`}
-            title={HAS_GOOGLE ? 'Top-down Google Satellite imagery' : 'Needs a Google Maps key in .env'}
+            title={HAS_GOOGLE ? 'Top-down Google Satellite imagery' : 'Needs a Google Maps key: add one in Settings'}
           >
             <MapIcon className="w-3.5 h-3.5" />
             2D Satellite

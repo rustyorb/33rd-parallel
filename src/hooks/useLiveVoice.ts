@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ALL_ATLAS_SITES, CIRCUITS } from '../data/circuitsRegistry';
+import { ALL_ATLAS_SITES, CIRCUIT_LIST, CIRCUITS } from '../data/circuitsRegistry';
 import { AtlasSite, CircuitId, CircuitMeta } from '../types/atlas';
-
-export type LiveVoiceName = 'Charon' | 'Zephyr' | 'Fenrir' | 'Kore' | 'Puck';
+import { loudness, PcmPlayer } from '../utils/pcmPlayer';
+import { VoiceStart } from './useVoiceSettings';
 
 export type LiveConnectionState =
   | 'disconnected'
@@ -16,7 +16,9 @@ export interface LiveTranscriptItem {
   text: string;
 }
 
-interface UseGeminiLiveVoiceOptions {
+interface UseLiveVoiceOptions {
+  start: VoiceStart;
+  volume: number;
   activeCircuit: CircuitMeta;
   activeSite: AtlasSite | null;
   overlayCircuitIds: CircuitId[];
@@ -40,12 +42,16 @@ function isCircuitId(val: unknown): val is CircuitId {
   return typeof val === 'string' && (VALID_CIRCUIT_IDS as string[]).includes(val);
 }
 
-function downsampleTo16k(
+/** What each service listens at. */
+const MIC_RATE = { openai: 24000, gemini: 16000 };
+
+function resample(
   samples: Float32Array,
-  inputSampleRate: number
+  inputSampleRate: number,
+  rate: number
 ): Float32Array {
-  if (inputSampleRate === 16000) return samples;
-  const ratio = inputSampleRate / 16000;
+  if (inputSampleRate === rate) return samples;
+  const ratio = inputSampleRate / rate;
   const newLength = Math.max(1, Math.round(samples.length / ratio));
   const result = new Float32Array(newLength);
   for (let i = 0; i < newLength; i++) {
@@ -76,31 +82,6 @@ function float32ToBase64Pcm16(samples: Float32Array): string {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
   return btoa(binary);
-}
-
-function base64Pcm16ToFloat32(base64: string): Float32Array<ArrayBuffer> {
-  const binary = atob(base64);
-  const len = binary.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  const sampleCount = Math.floor(bytes.byteLength / 2);
-  const floats = new Float32Array(new ArrayBuffer(sampleCount * 4));
-  const view = new DataView(bytes.buffer);
-  for (let i = 0; i < sampleCount; i++) {
-    floats[i] = view.getInt16(i * 2, true) / 32768;
-  }
-  return floats;
-}
-
-function computeRms(samples: Float32Array): number {
-  if (samples.length === 0) return 0;
-  let sum = 0;
-  for (let i = 0; i < samples.length; i++) {
-    sum += samples[i] * samples[i];
-  }
-  return Math.min(1, Math.sqrt(sum / samples.length) * 3.5);
 }
 
 function findBestSiteMatch(query: string): AtlasSite | null {
@@ -160,27 +141,29 @@ function buildContextSummary(
   site: AtlasSite | null,
   overlays: CircuitId[]
 ): string {
+  const atlas = `Atlas: ${CIRCUIT_LIST.map((c) => `${c.name} (${c.sites.length})`).join(', ')}`;
   const overlayNames = overlays.map((id) => CIRCUITS[id].name).join(', ') || 'None';
   if (!site) {
     return [
+      atlas,
       `Active Circuit: ${circuit.name} (${circuit.sites.length} locations) — ${circuit.tagline}`,
       `Active GIS Overlays: ${overlayNames}`,
       `Currently viewing orbital globe overview (no specific site pinned yet).`,
     ].join('\n');
   }
   return [
+    atlas,
     `Active Circuit: ${circuit.name} (${circuit.sites.length} locations)`,
     `Active GIS Overlays: ${overlayNames}`,
-    `Currently Inspecting: ${site.name} (${site.region}, ${site.country}) at ${site.lat.toFixed(4)}°N, ${site.lng.toFixed(4)}°E`,
+    `Currently Inspecting: ${site.name} (${site.region}, ${site.country}) at ${Math.abs(site.lat).toFixed(4)}°${site.lat < 0 ? 'S' : 'N'}, ${Math.abs(site.lng).toFixed(4)}°${site.lng < 0 ? 'W' : 'E'}`,
     `Title: ${site.degreeTitle}`,
     `Hook: ${site.wtfHook}`,
     `Initiate’s Notes: ${site.esotericTransmission}`,
   ].join('\n');
 }
 
-export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
+export function useLiveVoice(options: UseLiveVoiceOptions) {
   const [status, setStatus] = useState<LiveConnectionState>('disconnected');
-  const [voiceName, setVoiceName] = useState<LiveVoiceName>('Charon');
   const [muted, setMuted] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
@@ -197,14 +180,13 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
   const inputCtxRef = useRef<AudioContext | null>(null);
   const inputStreamRef = useRef<MediaStream | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
-  const outputCtxRef = useRef<AudioContext | null>(null);
-  const nextStartTimeRef = useRef<number>(0);
-  const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
+  const playerRef = useRef<PcmPlayer | null>(null);
   const msgCounterRef = useRef(0);
 
   useEffect(() => {
     mutedRef.current = muted;
   }, [muted]);
+  useEffect(() => playerRef.current?.setVolume(options.volume), [options.volume]);
 
   const appendTranscript = useCallback(
     (role: 'user' | 'guide' | 'action', chunk: string, forceNew = false) => {
@@ -230,24 +212,9 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
     []
   );
 
-  const stopAllPlayback = useCallback(() => {
-    for (const source of activeSourcesRef.current) {
-      try {
-        source.stop();
-        source.disconnect();
-      } catch {
-        // Ignore already stopped sources
-      }
-    }
-    activeSourcesRef.current.clear();
-    if (outputCtxRef.current) {
-      nextStartTimeRef.current = outputCtxRef.current.currentTime;
-    }
-    setIsSpeaking(false);
-  }, []);
-
   const teardownAudio = useCallback(() => {
-    stopAllPlayback();
+    playerRef.current?.close();
+    playerRef.current = null;
 
     if (processorRef.current) {
       try {
@@ -269,13 +236,8 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
       inputCtxRef.current = null;
     }
 
-    if (outputCtxRef.current) {
-      outputCtxRef.current.close().catch(() => {});
-      outputCtxRef.current = null;
-    }
-
     setAudioLevel(0);
-  }, [stopAllPlayback]);
+  }, []);
 
   const disconnect = useCallback(() => {
     const ws = wsRef.current;
@@ -294,44 +256,6 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
     statusRef.current = 'disconnected';
     setStatus('disconnected');
   }, [teardownAudio]);
-
-  const schedulePcmChunk = useCallback((base64Pcm: string) => {
-    const outCtx = outputCtxRef.current;
-    if (!outCtx) return;
-
-    if (outCtx.state === 'suspended') {
-      outCtx.resume().catch(() => {});
-    }
-
-    const floats = base64Pcm16ToFloat32(base64Pcm);
-    if (floats.length === 0) return;
-
-    const rms = computeRms(floats);
-    setAudioLevel(rms);
-
-    const audioBuffer = outCtx.createBuffer(1, floats.length, 24000);
-    audioBuffer.copyToChannel(floats, 0);
-
-    const source = outCtx.createBufferSource();
-    source.buffer = audioBuffer;
-    source.connect(outCtx.destination);
-
-    const now = outCtx.currentTime;
-    const startAt = Math.max(now + 0.015, nextStartTimeRef.current);
-    source.start(startAt);
-    nextStartTimeRef.current = startAt + audioBuffer.duration;
-
-    activeSourcesRef.current.add(source);
-    setIsSpeaking(true);
-
-    source.onended = () => {
-      activeSourcesRef.current.delete(source);
-      if (activeSourcesRef.current.size === 0) {
-        setIsSpeaking(false);
-        setAudioLevel(0);
-      }
-    };
-  }, []);
 
   const handleToolCalls = useCallback(
     (
@@ -463,8 +387,7 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
   );
 
   const connect = useCallback(
-    async (selectedVoice?: LiveVoiceName) => {
-      const targetVoice = selectedVoice ?? voiceName;
+    async () => {
       disconnect();
       setErrorMessage(null);
       statusRef.current = 'connecting';
@@ -498,11 +421,11 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
         (window as unknown as { webkitAudioContext: typeof AudioContext })
           .webkitAudioContext;
 
-      const inputCtx = new AudioCtxCtor({ sampleRate: 16000 });
-      const outputCtx = new AudioCtxCtor({ sampleRate: 24000 });
-      inputCtxRef.current = inputCtx;
-      outputCtxRef.current = outputCtx;
-      nextStartTimeRef.current = outputCtx.currentTime;
+      const { start, volume } = optionsRef.current;
+      const micRate = MIC_RATE[start.provider];
+      inputCtxRef.current = new AudioCtxCtor({ sampleRate: micRate });
+      const player = new PcmPlayer(volume, setAudioLevel, setIsSpeaking);
+      playerRef.current = player;
 
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${protocol}//${window.location.host}/api/live`);
@@ -513,7 +436,7 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
         ws.send(
           JSON.stringify({
             type: 'start',
-            voiceName: targetVoice,
+            ...start,
             context: buildContextSummary(
               opts.activeCircuit,
               opts.activeSite,
@@ -538,7 +461,7 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
           return;
         }
 
-        if (msg.type === 'ready' || msg.type === 'setup_complete') {
+        if (msg.type === 'ready') {
           if (statusRef.current !== 'connected') {
             statusRef.current = 'connected';
             setStatus('connected');
@@ -560,14 +483,13 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
                   return;
                 }
                 const rawFloat = audioEvent.inputBuffer.getChannelData(0);
-                const pcm16k = downsampleTo16k(
+                const pcm = resample(
                   rawFloat,
-                  inputCtxRef.current?.sampleRate ?? 16000
+                  inputCtxRef.current?.sampleRate ?? micRate,
+                  micRate
                 );
-                if (activeSourcesRef.current.size === 0) {
-                  setAudioLevel(computeRms(pcm16k));
-                }
-                const base64 = float32ToBase64Pcm16(pcm16k);
+                if (!player.busy) setAudioLevel(loudness(pcm));
+                const base64 = float32ToBase64Pcm16(pcm);
                 wsRef.current.send(
                   JSON.stringify({
                     type: 'audio',
@@ -584,12 +506,12 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
         }
 
         if (msg.type === 'audio' && msg.data) {
-          schedulePcmChunk(msg.data);
+          player.play(msg.data);
           return;
         }
 
         if (msg.type === 'interrupted') {
-          stopAllPlayback();
+          player.stop();
           return;
         }
 
@@ -612,6 +534,7 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
           setErrorMessage(msg.message || 'Voice connection error.');
           statusRef.current = 'error';
           setStatus('error');
+          ws.close();
           teardownAudio();
           return;
         }
@@ -644,10 +567,7 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
       };
     },
     [
-      voiceName,
       disconnect,
-      schedulePcmChunk,
-      stopAllPlayback,
       appendTranscript,
       handleToolCalls,
       teardownAudio,
@@ -696,8 +616,6 @@ export function useGeminiLiveVoice(options: UseGeminiLiveVoiceOptions) {
 
   return {
     status,
-    voiceName,
-    setVoiceName,
     muted,
     setMuted,
     isSpeaking,

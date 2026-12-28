@@ -36,6 +36,9 @@ import {
   OCCULT_SITES,
 } from './leyAndOccultData';
 import { PARALLEL_33_SITES as RAW_PARALLEL_33_SITES } from './parallel33Sites';
+import { SOUTH_AFRICA_OCEANIA_SITES } from './southAfricaOceania';
+import { SOUTH_AMERICA_SITES } from './southAmericas';
+import { ANTARCTICA_SITES } from './southAntarctica';
 import {
   DRAGON_LINE_ARCS,
   DRAGON_LINE_SITES,
@@ -84,36 +87,49 @@ function mergeCircuitSites(...groups: AtlasSite[][]): AtlasSite[] {
   }));
 }
 
+const SOUTH = [
+  ...ANTARCTICA_SITES,
+  ...SOUTH_AMERICA_SITES,
+  ...SOUTH_AFRICA_OCEANIA_SITES,
+];
+const south = (id: CircuitId) => SOUTH.filter((s) => s.circuitId === id);
+
 const PARALLEL_33_SITES = mergeCircuitSites(RAW_PARALLEL_33_SITES);
 const ALL_UAP_SITES = mergeCircuitSites(
   UAP_SITES,
   BONUS_UAP_SITES,
-  WAVE3_UAP_SITES
+  WAVE3_UAP_SITES,
+  south('uap-files')
 );
 const ALL_POWER_TRIAD_SITES = mergeCircuitSites(
   POWER_TRIAD_SITES,
   BONUS_POWER_TRIAD_SITES,
-  WAVE3_POWER_TRIAD_SITES
+  WAVE3_POWER_TRIAD_SITES,
+  south('sovereign-triad')
 );
 const ALL_LEY_LINE_SITES = mergeCircuitSites(
   LEY_LINE_SITES,
   BONUS_LEY_LINE_SITES,
-  WAVE3_LEY_LINE_SITES
+  WAVE3_LEY_LINE_SITES,
+  south('ley-grid')
 );
 const ALL_STAR_FORT_SITES = mergeCircuitSites(
   STAR_FORT_SITES,
   BONUS_STAR_FORT_SITES,
-  WAVE3_STAR_FORT_SITES
+  WAVE3_STAR_FORT_SITES,
+  south('star-forts')
 );
 const ALL_DRAGON_LINE_SITES = mergeCircuitSites(
   DRAGON_LINE_SITES,
   BONUS_DRAGON_LINE_SITES,
-  WAVE3_DRAGON_LINE_SITES
+  WAVE3_DRAGON_LINE_SITES,
+  south('dragon-lines')
 );
 const ALL_OCCULT_SITES = mergeCircuitSites(
   OCCULT_SITES,
   BONUS_OCCULT_SITES,
-  WAVE3_OCCULT_SITES
+  WAVE3_OCCULT_SITES,
+  south('occult-sanctuaries')
 );
 
 export const CIRCUITS: Record<CircuitId, CircuitMeta> = {

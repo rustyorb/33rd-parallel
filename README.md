@@ -5,7 +5,7 @@
 <p align="center"><em>What if you could ask the whole Earth which of its strangest places line up?</em></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/357_places-d4a359?style=for-the-badge&labelColor=090d16" alt="357 places">
+  <img src="https://img.shields.io/badge/390_places-d4a359?style=for-the-badge&labelColor=090d16" alt="390 places">
   <img src="https://img.shields.io/badge/7_circuits-38b2e8?style=for-the-badge&labelColor=090d16" alt="7 circuits">
   <img src="https://img.shields.io/badge/no_key_needed-2fbf8f?style=for-the-badge&labelColor=090d16" alt="No key needed">
   <img src="https://img.shields.io/badge/live_sun-a78bfa?style=for-the-badge&labelColor=090d16" alt="Live sun">
@@ -61,13 +61,14 @@ Then press play. A light runs the line and sounds a bell at every place it cross
 | Find | Places | The thread |
 |:--|:-:|:--|
 | **Teotihuacan to Umm el-Jimal** | 26 | The busiest line in the atlas: Pascagoula, Stone Mountain, the Pentagon, Skellig Michael, Stonehenge, Samothrace |
-| **Catalina to St. Helena Island** | 25 | Runs inside the 33rd parallel band, by way of Trinity Site |
-| **Voronezh to Adam’s Calendar** | 16 | Down through Baalbek, Megiddo, Temple Mount and Petra to Great Zimbabwe. 6.6 places is usual for that direction |
+| **Nimitz Tic-Tac to Tsodilo Hills** | 25 | From the 2004 sighting off California, by way of Three Rivers, to the painted hills of Botswana |
+| **Angkor Wat to La Plata** | 19 | Over the top of the Pacific: Height 611, Mount Shasta, Area 51, Phoenix, Teotihuacan, Caral, Nazca. 8.1 places is usual for that direction |
+| **Voronezh to Adam’s Calendar** | 16 | Down through Baalbek, Megiddo, Temple Mount and Petra to Great Zimbabwe |
 | **Midwinter sunrise at Chalice Well** | 12 | Follow the bearing of that sunrise, 128.0°, and it passes Stonehenge |
 | **Temple Mount and the Carnac Stones** | 2 | 33.0005° apart, measured from the centre of the Earth |
 | **Martand Sun Temple and Angkor Wat** | 2 | 32.9988° apart |
 
-<sub>Found with the default width of 50 km across all 357 sites. Sites within 40 km of each other count as one place.</sub>
+<sub>Found with the default width of 50 km across all 390 sites. Sites within 40 km of each other count as one place.</sub>
 
 ### Any angle
 
@@ -80,9 +81,9 @@ Then press play. A light runs the line and sounds a bell at every place it cross
 Places crowd together, so some lines are busy only because of where people built. The **Control** tab takes that out. It shuffles the whole atlas thousands of times, searches every copy the way it searches yours, and shows what is still unusual.
 
 <p align="center">
-  <img src="docs/readme/control.webp" alt="The control tab beside a line running from Voronezh through the Levant to southern Africa" width="100%">
+  <img src="docs/readme/control.webp" alt="The control tab beside a line running from Angkor Wat over the Pacific to La Plata" width="100%">
 </p>
-<p align="center"><sub>2,500 shuffled atlases, seed 33. Voronezh to Adam’s Calendar passes 16 places where 6.6 is usual. 58 of the 2,500 have any line standing that far above its geography.</sub></p>
+<p align="center"><sub>2,500 shuffled atlases, seed 33. Angkor Wat to La Plata passes 19 places where 8.1 is usual. 24 of the 2,500 have any line standing that far above its geography.</sub></p>
 
 - **What stays the same:** every place keeps its continent, or stays at sea (small islands count as sea). Parallel 33 sites stay between 32°N and 34°N. Places that share a spot move together, so crowded regions stay crowded.
 - **What changes:** where each place sits, by about 200 km unless you choose another distance.
@@ -134,21 +135,21 @@ They save as you type, as plain files in `investigations/` on the computer that 
 | Circuit | Places | What it follows |
 |:--|:-:|:--|
 | **Parallel 33** | 116 | The unbroken band from 32°N to 34°N, all the way around |
-| **UAP and crash retrievals** | 48 | Crash, radar and intercept cases |
-| **The Sovereign Triad** | 35 | London, the Vatican, Washington, and the meridian capitals |
-| **Ley lines and great circles** | 46 | Giza to Nazca, St. Michael, the 31°E meridian, Bermuda, Montauk |
-| **Star forts** | 38 | Geometric bastions across Europe, the Americas, Africa, India and the Pacific |
-| **Dragon lines** | 38 | Longmai, plumed serpents, Pendragon, Potala, the Rainbow Serpent |
-| **Occult and magick** | 36 | Hermetic, alchemical, Rosicrucian and tantric thresholds |
+| **UAP and crash retrievals** | 54 | Crash, radar and intercept cases |
+| **The Sovereign Triad** | 39 | London, the Vatican, Washington, and the planned and meridian capitals |
+| **Ley lines and great circles** | 51 | Giza to Nazca, St. Michael, the 31°E meridian, Bermuda, Montauk |
+| **Star forts** | 43 | Geometric bastions across Europe, the Americas, Africa, India and the Pacific |
+| **Dragon lines** | 44 | Longmai, plumed serpents, Pendragon, Potala, the Rainbow Serpent |
+| **Occult and magick** | 43 | Hermetic, alchemical, Rosicrucian and tantric thresholds |
 
-Lay any of them over each other with **Overlays**.
+Lay any of them over each other with **Overlays**. Ten of the places are in Antarctica, from Blood Falls to the Ellsworth pyramid, with real satellite ground under them.
 
 <details>
 <summary><b>Everything it does</b></summary>
 <br>
 
 - **Tour:** visits every place in a circuit, reads each one aloud, circles it, then moves on by itself.
-- **Read aloud:** any dossier, in your browser's own voice.
+- **Read aloud:** any dossier, in one of your computer's own voices or in the voice guide's.
 - **Next sunrise:** which place in the circuit sees the sun next, and in how many minutes.
 - **Daylight and sunrise bearing** for every place, on the day you choose.
 - **Search:** by name, region or country, or type coordinates such as `33.75, -84.39`.
@@ -167,7 +168,7 @@ Lay any of them over each other with **Overlays**.
 <summary><b>Do I need a Google Maps key?</b></summary>
 <br>
 
-No. The atlas has its own globe. A key adds Google's photorealistic 3D, 2D satellite, Street View, elevation and place search. Copy `.env.example` to `.env`, put your key in `VITE_GOOGLE_MAPS_API_KEY`, and restart. If you only want the voice guide, delete that line instead of leaving the sample text in it.
+No. The atlas has its own globe. A key adds Google's photorealistic 3D, 2D satellite, Street View, elevation and place search. Paste it in **Settings** (the gear), under Keys, and reload.
 
 </details>
 
@@ -175,7 +176,15 @@ No. The atlas has its own globe. A key adds Google's photorealistic 3D, 2D satel
 <summary><b>What is the Voice button?</b></summary>
 <br>
 
-A live spoken guide that can talk about the place on screen and fly you somewhere else. It needs a `GEMINI_API_KEY` in the same `.env` file.
+A live spoken guide that can talk about the place on screen and fly you somewhere else. It speaks through OpenAI or Gemini, with your own key for either one.
+
+<p align="center">
+  <img src="docs/readme/settings.webp" alt="The settings page: service, accent, voice, how it sounds, how long it waits, and the model" width="100%">
+</p>
+
+**Settings** (the gear) is where you add the key and choose the voice, how it sounds, how long it waits for you, the model and the volume. **Hear it** plays the voice before you pick it. The lists come from the service itself, so new voices and models turn up by themselves; OpenAI's voice names are the exception, because it has no list to ask for.
+
+Keys are saved in `.env` on the computer that runs the app, and only that computer can change them. You can also put them there by hand: `.env.example` has every name.
 
 </details>
 
@@ -205,6 +214,7 @@ You decide. The slider runs from 5 to 150 km. Narrow it and only the tightest li
 | `src/utils/alignments.ts` | The line finder. A great circle is stored as one arrow at right angles to it, so testing a place is a single dot product |
 | `src/utils/control.ts` | The control: shuffling, scoring and the angle scan. It runs on up to twelve processor threads |
 | `investigationsApi.ts` | Where investigations are read and written |
+| `voice.ts`, `settingsApi.ts` | The two voice services behind one interface, and the settings page's side of the keys |
 | `src/utils/sun.ts` | Where the sun is, and the bearing it rises on |
 | `src/globe/` | The globe: camera, light, satellite tiles |
 | `src/hooks/useLinePlayer.ts` | The music |
@@ -213,6 +223,7 @@ You decide. The slider runs from 5 to 150 km. Narrow it and only the tightest li
 ## Credits
 
 - **Ground:** [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Personal and non-commercial use only.
+- **Antarctica:** [Landsat Image Mosaic of Antarctica](https://lima.usgs.gov) by the U.S. Geological Survey, public domain.
 - **Orbit:** NASA Blue Marble and Black Marble.
 - **Type:** Cormorant Garamond, Plus Jakarta Sans and IBM Plex Mono.
 

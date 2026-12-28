@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
-import { BookOpen, FolderOpen, Magnet, Mic } from 'lucide-react';
+import { BookOpen, FolderOpen, Magnet, Mic, Play, Settings, Square } from 'lucide-react';
 import { CircumglobalDock } from './components/CircumglobalDock';
 import { DossierPanel } from './components/DossierPanel';
 import { ExpeditionIndexModal } from './components/ExpeditionIndexModal';
 import { LiveVoiceGuide } from './components/LiveVoiceGuide';
 import { InvestigationsModal } from './components/InvestigationsModal';
 import { LodestonePanel, LodestoneTab } from './components/LodestonePanel';
+import { SettingsModal } from './components/SettingsModal';
 import {
   CameraCommand,
   ORBITAL_RANGE_METERS,
@@ -19,11 +20,12 @@ import {
   CIRCUIT_LIST,
   CIRCUITS,
 } from './data/circuitsRegistry';
-import { useGeminiLiveVoice } from './hooks/useGeminiLiveVoice';
 import { useInvestigations } from './hooks/useInvestigations';
 import { useLinePlayer } from './hooks/useLinePlayer';
 import { useLiveLocationIntel } from './hooks/useLiveLocationIntel';
+import { useLiveVoice } from './hooks/useLiveVoice';
 import { useNarrator } from './hooks/useNarrator';
+import { useVoiceSettings } from './hooks/useVoiceSettings';
 import { AtlasSite, CircuitId } from './types/atlas';
 import { Investigation } from './types/investigation';
 import { AtlasLine, pointOnLine, toLatLng } from './utils/alignments';
@@ -74,6 +76,8 @@ const Parallel33Workspace: React.FC = () => {
   const [dossierCollapsed, setDossierCollapsed] = useState(false);
   const [modalMode, setModalMode] = useState<'index' | 'search' | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settings = useVoiceSettings(voiceOpen || settingsOpen);
 
   const [lodestone, setLodestone] = useState<LodestoneTab | null>(null);
   const [angle, setAngle] = useState({ deg: 33, within: 0.25 });
@@ -82,7 +86,7 @@ const Parallel33Workspace: React.FC = () => {
   const [line, setLine] = useState<AtlasLine | null>(null);
   const linePlayer = useLinePlayer();
   const stopLine = linePlayer.stop;
-  const narrator = useNarrator();
+  const narrator = useNarrator(settings.voice, settings.start);
   const [tourVoice, setTourVoice] = useState(true);
 
   // Null follows the clock; otherwise the sun is held at the chosen moment.
@@ -132,6 +136,10 @@ const Parallel33Workspace: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      if (settingsOpen) {
+        if (e.key === 'Escape') setSettingsOpen(false);
+        return;
+      }
       if (caseFile) {
         if (e.key === 'Escape') setCaseFile(null);
         return;
@@ -155,7 +163,7 @@ const Parallel33Workspace: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [modalMode, caseFile]);
+  }, [modalMode, caseFile, settingsOpen]);
 
   const inspectedLat = activeSite?.lat ?? freeCoord?.lat ?? null;
   const inspectedLng = activeSite?.lng ?? freeCoord?.lng ?? null;
@@ -355,7 +363,9 @@ const Parallel33Workspace: React.FC = () => {
     [activeCircuit.sites, activeSite, handleSelectSite]
   );
 
-  const liveVoice = useGeminiLiveVoice({
+  const liveVoice = useLiveVoice({
+    start: settings.start,
+    volume: settings.voice.volume,
     activeCircuit,
     activeSite,
     overlayCircuitIds,
@@ -520,14 +530,31 @@ const Parallel33Workspace: React.FC = () => {
             Atlas
           </button>
           <button
+            onClick={() => setSettingsOpen(true)}
+            className="p-2 rounded-lg border border-white/12 text-slate-300 hover:text-white hover:border-white/25 transition-colors shrink-0 cursor-pointer"
+            title="Settings: voices and keys"
+            aria-label="Settings"
+          >
+            <Settings className="w-4 h-4 text-[#e8b959]" />
+          </button>
+          <button
             onClick={handleToggleTour}
-            className={`px-3.5 sm:px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            aria-label={tourActive ? 'Exit Tour' : 'Start Tour'}
+            className={`px-2.5 sm:px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tourActive
                 ? 'border border-[#d4a359]/60 bg-[#d4a359]/15 text-[#f7dfa8] hover:bg-[#d4a359]/25'
                 : 'bg-[#d4a359] text-[#090d14] hover:bg-[#e5b86e]'
             }`}
           >
-            {tourActive ? 'Exit Tour' : 'Start Tour'}
+            {/* On a phone the words would leave no room for the circuits. */}
+            {tourActive ? (
+              <Square className="sm:hidden w-4 h-4" />
+            ) : (
+              <Play className="sm:hidden w-4 h-4" />
+            )}
+            <span className="hidden sm:inline">
+              {tourActive ? 'Exit Tour' : 'Start Tour'}
+            </span>
           </button>
         </div>
       </header>
@@ -645,6 +672,7 @@ const Parallel33Workspace: React.FC = () => {
         canNarrate={canNarrate}
         narrating={narrator.speaking}
         onToggleNarration={handleToggleNarration}
+        narrationProblem={narrator.problem}
         onFindLines={() => {
           setVoiceOpen(false);
           setLodestone('site');
@@ -673,15 +701,22 @@ const Parallel33Workspace: React.FC = () => {
         onSunDateChange={setPickedDate}
       />
 
-      {/* Real-Time Gemini 4 Live Voice Guide Console */}
+      {/* Real-Time Voice Guide Console */}
       <LiveVoiceGuide
         open={voiceOpen}
         onClose={() => setVoiceOpen(false)}
         activeCircuit={activeCircuit}
         activeSite={activeSite}
         status={liveVoice.status}
-        voiceName={liveVoice.voiceName}
-        onVoiceNameChange={liveVoice.setVoiceName}
+        voiceName={settings.start.voice}
+        voices={settings.sameAccent}
+        onVoiceNameChange={(voice) =>
+          settings.update({
+            [settings.provider]: { ...settings.voice[settings.provider], voice },
+          })
+        }
+        needsKey={settings.server !== null && !settings.hasKey}
+        onOpenSettings={() => setSettingsOpen(true)}
         muted={liveVoice.muted}
         onToggleMute={() => liveVoice.setMuted((m) => !m)}
         isSpeaking={liveVoice.isSpeaking}
@@ -701,6 +736,15 @@ const Parallel33Workspace: React.FC = () => {
           onOpen={(id) => setCaseFile({ id })}
           onShow={handleShowInvestigation}
           onClose={() => setCaseFile(null)}
+        />
+      )}
+
+      {settingsOpen && (
+        <SettingsModal
+          settings={settings}
+          narrator={narrator}
+          guideLive={guideLive}
+          onClose={() => setSettingsOpen(false)}
         />
       )}
 

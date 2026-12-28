@@ -64,23 +64,24 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
   const { predictions, searching, searchError, consumePlaceCoordinates } =
     useBandPlaceSearch(query, currentLng);
 
-  const filteredSites = useMemo(() => {
-    const base =
-      circuitFilter === 'all'
-        ? ALL_ATLAS_SITES
-        : CIRCUITS[circuitFilter].sites;
+  const matches = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    if (!q) return base;
-    return base.filter(
+    if (!q) return ALL_ATLAS_SITES;
+    return ALL_ATLAS_SITES.filter(
       (s) =>
         s.name.toLowerCase().includes(q) ||
+        s.shortName.toLowerCase().includes(q) ||
         s.region.toLowerCase().includes(q) ||
         s.country.toLowerCase().includes(q) ||
         s.degreeTitle.toLowerCase().includes(q) ||
         s.wtfHook.toLowerCase().includes(q) ||
         s.correspondences.some((c) => c.toLowerCase().includes(q))
     );
-  }, [circuitFilter, keyword]);
+  }, [keyword]);
+  const filteredSites =
+    circuitFilter === 'all'
+      ? matches
+      : matches.filter((s) => s.circuitId === circuitFilter);
 
   const isBand33 = activeCircuit.restrictToBand33;
 
@@ -98,7 +99,9 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
     const m = query.trim().match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/);
     if (!m) return null;
     const [lat, lng] = [Number(m[1]), Number(m[2])];
-    return Math.abs(lat) <= 85 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+    if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    // The camera needs a north to face, so the poles themselves are a kilometre off.
+    return { lat: Math.max(-89.99, Math.min(89.99, lat)), lng };
   }, [query]);
 
   return (
@@ -200,6 +203,24 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
 
             {/* Clean Editorial List Grid */}
             <div className="flex-1 overflow-y-auto atlas-scroll p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredSites.length === 0 && (
+                <div className="md:col-span-2 text-sm text-slate-400">
+                  {matches.length === 0 ? (
+                    'No station matches that.'
+                  ) : (
+                    <>
+                      None in this circuit.{' '}
+                      <button
+                        type="button"
+                        onClick={() => setCircuitFilter('all')}
+                        className="text-[#e8b959] font-medium hover:underline"
+                      >
+                        Show {matches.length} in the whole atlas
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
               {filteredSites.map((site) => {
                 const isSelected = site.id === activeSiteId;
                 const isVisited = visitedSet.has(site.id);

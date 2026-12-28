@@ -3,34 +3,24 @@ import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI, Modality, Type, type FunctionDeclaration } from '@google/genai';
+import { Type, type FunctionDeclaration } from '@google/genai';
 import { WebSocket, WebSocketServer } from 'ws';
 import { investigationsApi } from './investigationsApi.ts';
+import { fromTheApp } from './ownComputer.ts';
+import { settingsApi } from './settingsApi.ts';
+import {
+  openVoice,
+  type Provider,
+  type ToolResult,
+  type VoiceSession,
+  type Wait,
+} from './voice.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
-
-// Module-scope Gemini Live API client (v1beta required for gemini-4-live)
-const liveAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  apiVersion: 'v1beta',
-  httpOptions: {
-    headers: { 'User-Agent': 'aistudio-build' },
-  },
-});
-
-const ALLOWED_VOICES = new Set([
-  'Charon',
-  'Zephyr',
-  'Fenrir',
-  'Kore',
-  'Puck',
-  'Aoede',
-  'Orus',
-]);
 
 const CIRCUIT_ENUM = [
   'parallel-33',
@@ -46,7 +36,7 @@ const ATLAS_LIVE_TOOLS: FunctionDeclaration[] = [
   {
     name: 'fly_to_site',
     description:
-      'Fly the 3D Earth globe directly to a specific station, site, city, monument, UAP incident, star fort, dragon vein, ley line nexus, or occult sanctuary in the 350+ location Parallel 33 atlas.',
+      'Fly the 3D Earth globe directly to a specific station, site, city, monument, UAP incident, star fort, dragon vein, ley line nexus, or occult sanctuary in the Parallel 33 atlas.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -108,31 +98,39 @@ const ATLAS_LIVE_TOOLS: FunctionDeclaration[] = [
   },
 ];
 
-function buildSystemInstruction(contextNote?: string): string {
-  const base = [
-    'You are the Initiate’s Guide inside Parallel 33, a real-time 3D geographical atlas of 350+ extraordinary global sites across 7 esoteric circuits: Parallel 33 (110+ stations strictly along 32°N–34°N), UAP & Crash Retrievals (47 cases with radiating vectors to Washington D.C., City of London, and Vatican City), The Sovereign Triad (36 nodes), Ley Lines & Great Circles (46 nexuses including the Giza–Nazca Circle, St. Michael Axis, 31°E African Meridian, Bermuda Triangle, Richat Eye of the Sahara, and Montauk), Global Star Forts (38 bastions), Dragon Lines & Currents (38 telluric veins), and Occult & Magick Sanctuaries (36 sanctums including the Turin–Prague–Lyon White Magick Triangle, Heidelberg, Kamakhya, and Mount Kurama).',
-    'Voice & Tone: Speak naturally, warmly, and evocatively—like a deeply learned initiate guiding a fellow seeker across Earth from orbit. Keep spoken answers concise and conversational (2 to 4 crisp sentences per turn unless the user asks for a deep dive).',
-    'Strict Editorial Stance: Maintain a respectful, open, and deeply researched esoteric and speculative perspective. Honor eyewitness testimonies, sacred geometry, telluric earth currents, star-fort cymatics, dragon veins, occult lineages, and unexplained aerial phenomena. NEVER use mainstream debunking, dismissive phrasing, or ridicule of witnesses and believers.',
-    'Interactive Globe Control: When the user asks to visit a place, switch topics/circuits, overlay two phenomena (e.g. "overlay ley lines on UAP crashes"), or zoom back to space, immediately call the appropriate tool (fly_to_site, switch_circuit, toggle_overlay, or return_to_orbit) and weave the returned site details naturally into your spoken narration.',
-  ].join('\n\n');
+const GUIDE = [
+  'You are the Initiate’s Guide inside Parallel 33, a real-time 3D geographical atlas of extraordinary places in 7 esoteric circuits: Parallel 33 (stations strictly along 32°N–34°N), UAP & Crash Retrievals (cases with radiating vectors to Washington D.C., City of London, and Vatican City), The Sovereign Triad, Ley Lines & Great Circles (including the Giza–Nazca Circle, St. Michael Axis, 31°E African Meridian, Bermuda Triangle, Richat Eye of the Sahara, and Montauk), Global Star Forts, Dragon Lines & Currents, and Occult & Magick Sanctuaries (including the Turin–Prague–Lyon White Magick Triangle, Heidelberg, Kamakhya, and Mount Kurama).',
+  'Voice & Tone: Speak naturally, warmly, and evocatively—like a deeply learned initiate guiding a fellow seeker across Earth from orbit. Keep spoken answers concise and conversational (2 to 4 crisp sentences per turn unless the user asks for a deep dive).',
+  'Strict Editorial Stance: Maintain a respectful, open, and deeply researched esoteric and speculative perspective. Honor eyewitness testimonies, sacred geometry, telluric earth currents, star-fort cymatics, dragon veins, occult lineages, and unexplained aerial phenomena. NEVER use mainstream debunking, dismissive phrasing, or ridicule of witnesses and believers.',
+  'Interactive Globe Control: When the user asks to visit a place, switch topics/circuits, overlay two phenomena (e.g. "overlay ley lines on UAP crashes"), or zoom back to space, immediately call the appropriate tool (fly_to_site, switch_circuit, toggle_overlay, or return_to_orbit) and weave the returned site details naturally into your spoken narration.',
+];
+const READER = [
+  'You are a narrator. Read the text you are given aloud, word for word, from start to finish. Never answer it, and add nothing before or after it.',
+];
 
-  if (contextNote && contextNote.trim().length > 0) {
-    return `${base}\n\nCURRENT GLOBE STATE:\n${contextNote.trim().slice(0, 1800)}`;
-  }
-  return base;
+function buildInstructions(role: string[], style = '', context = ''): string {
+  const parts = [...role];
+  if (style.trim()) parts.push(`HOW TO SOUND: ${style.trim()}`);
+  if (context.trim())
+    parts.push(`CURRENT GLOBE STATE:\n${context.trim().slice(0, 4000)}`);
+  return parts.join('\n\n');
 }
 
 interface ClientMessage {
   type: 'start' | 'audio' | 'text' | 'context' | 'tool_response' | 'stop';
-  voiceName?: string;
+  provider?: Provider;
+  model?: string;
+  voice?: string;
+  speed?: number;
+  wait?: Wait;
+  /** How the voice should sound, in the listener's own words. */
+  style?: string;
+  /** Given at the start, the voice reads this aloud instead of holding a conversation. */
+  read?: string;
   context?: string;
   data?: string;
   text?: string;
-  functionResponses?: Array<{
-    id: string;
-    name: string;
-    response: Record<string, unknown>;
-  }>;
+  functionResponses?: ToolResult[];
 }
 
 function sendJson(ws: WebSocket, payload: Record<string, unknown>): void {
@@ -145,13 +143,21 @@ async function createAppServer(): Promise<http.Server> {
   const app = express();
   // Before the general JSON reader: attached documents arrive as raw bytes.
   app.use('/api/investigations', investigationsApi(path.join(__dirname, 'investigations')));
+  app.use('/api/settings', settingsApi(path.join(__dirname, '.env')));
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({
-      ok: true,
-      liveConfigured: Boolean(process.env.GEMINI_API_KEY),
-    });
+    res.json({ ok: true });
+  });
+
+  // Google's map code runs in the browser, so its key has to reach the page. Handing it over
+  // here, not in the build, lets a key saved in Settings work after a reload.
+  app.get('/config.js', (_req, res) => {
+    const key = process.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
+    res
+      .type('js')
+      .set('Cache-Control', 'no-store')
+      .send(`window.GOOGLE_MAPS_API_KEY = ${JSON.stringify(key)};`);
   });
 
   if (!IS_PROD) {
@@ -173,22 +179,21 @@ async function createAppServer(): Promise<http.Server> {
   }
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/api/live' });
+  const wss = new WebSocketServer({
+    server,
+    path: '/api/live',
+    // Another website open in the same browser must not be able to spend your credits.
+    verifyClient: ({ req }: { req: http.IncomingMessage }) => fromTheApp(req.headers),
+  });
 
   wss.on('connection', (ws: WebSocket) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let session: any = null;
-    let isClosing = false;
+    let session: VoiceSession | null = null;
+    let role = GUIDE;
+    let style = '';
 
     const closeSession = () => {
-      if (session) {
-        try {
-          session.close();
-        } catch {
-          // Ignore close race
-        }
-        session = null;
-      }
+      session?.close();
+      session = null;
     };
 
     ws.on('message', async (rawData) => {
@@ -200,204 +205,67 @@ async function createAppServer(): Promise<http.Server> {
         return;
       }
 
-      if (msg.type === 'start') {
-        if (!process.env.GEMINI_API_KEY) {
-          sendJson(ws, {
-            type: 'error',
-            message: 'GEMINI_API_KEY is not configured on the server.',
-          });
-          return;
-        }
-
-        closeSession();
-        const requestedVoice =
-          typeof msg.voiceName === 'string' && ALLOWED_VOICES.has(msg.voiceName)
-            ? msg.voiceName
-            : 'Charon';
-
-        try {
-          session = await liveAi.live.connect({
-            model: 'gemini-4-live',
-            config: {
-              responseModalities: [Modality.AUDIO],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: requestedVoice },
-                },
-              },
-              inputAudioTranscription: {},
-              outputAudioTranscription: {},
-              tools: [{ functionDeclarations: ATLAS_LIVE_TOOLS }],
-              systemInstruction: buildSystemInstruction(msg.context),
+      try {
+        if (msg.type === 'start') {
+          closeSession();
+          const { read } = msg;
+          role = read ? READER : GUIDE;
+          style = msg.style ?? '';
+          const provider = msg.provider === 'openai' ? 'openai' : 'gemini';
+          // Say so only when the line is truly open: anything sent before that is lost.
+          let ready = false;
+          const begin = () => {
+            if (!ready || !session) return;
+            sendJson(ws, { type: 'ready' });
+            if (read) session.text(read);
+          };
+          const opened = await openVoice(
+            provider,
+            {
+              model: msg.model ?? '',
+              voice: msg.voice ?? '',
+              speed: msg.speed ?? 1,
+              wait: msg.wait ?? 'normal',
+              tools: read ? [] : ATLAS_LIVE_TOOLS,
+              instructions: buildInstructions(role, style, msg.context),
             },
-            callbacks: {
-              onopen: () => {
-                sendJson(ws, { type: 'ready', voiceName: requestedVoice });
-              },
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              onmessage: (serverMsg: any) => {
-                if (isClosing) return;
-
-                if (serverMsg?.setupComplete) {
-                  sendJson(ws, { type: 'setup_complete' });
-                }
-
-                const sc = serverMsg?.serverContent;
-                if (sc) {
-                  if (sc.interrupted) {
-                    sendJson(ws, { type: 'interrupted' });
-                  }
-                  if (sc.inputTranscription?.text) {
-                    sendJson(ws, {
-                      type: 'input_transcript',
-                      text: sc.inputTranscription.text,
-                    });
-                  }
-                  if (sc.outputTranscription?.text) {
-                    sendJson(ws, {
-                      type: 'output_transcript',
-                      text: sc.outputTranscription.text,
-                    });
-                  }
-                  if (sc.modelTurn?.parts && Array.isArray(sc.modelTurn.parts)) {
-                    for (const part of sc.modelTurn.parts) {
-                      if (part?.inlineData?.data) {
-                        sendJson(ws, {
-                          type: 'audio',
-                          data: part.inlineData.data,
-                          mimeType: part.inlineData.mimeType ?? 'audio/pcm;rate=24000',
-                        });
-                      }
-                    }
-                  }
-                  if (sc.turnComplete) {
-                    sendJson(ws, { type: 'turn_complete' });
-                  }
-                }
-
-                if (
-                  serverMsg?.toolCall?.functionCalls &&
-                  Array.isArray(serverMsg.toolCall.functionCalls)
-                ) {
-                  sendJson(ws, {
-                    type: 'tool_call',
-                    calls: serverMsg.toolCall.functionCalls,
-                  });
-                }
-
-                if (serverMsg?.toolCallCancellation?.ids) {
-                  sendJson(ws, {
-                    type: 'tool_call_cancelled',
-                    ids: serverMsg.toolCallCancellation.ids,
-                  });
-                }
-              },
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              onerror: (err: any) => {
-                const errText =
-                  err?.message || err?.error?.message || 'Gemini Live API stream error.';
-                console.error('[Live API Error]', errText);
-                sendJson(ws, { type: 'error', message: errText });
-              },
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              onclose: (ev: any) => {
-                if (!isClosing) {
-                  sendJson(ws, {
-                    type: 'closed',
-                    code: ev?.code ?? 1000,
-                    reason: ev?.reason || 'Live voice session ended.',
-                  });
-                }
-                session = null;
-              },
-            },
-          });
-        } catch (err: unknown) {
-          const message =
-            err instanceof Error
-              ? err.message
-              : 'Failed to open Gemini Live voice session.';
-          console.error('[Live API Connect Failed]', message);
-          sendJson(ws, { type: 'error', message });
-        }
-        return;
-      }
-
-      if (msg.type === 'audio' && session && typeof msg.data === 'string') {
-        try {
-          session.sendRealtimeInput({
-            audio: {
-              data: msg.data,
-              mimeType: 'audio/pcm;rate=16000',
-            },
-          });
-        } catch (err) {
-          console.error('[Live API Audio Send Failed]', err);
-        }
-        return;
-      }
-
-      if (msg.type === 'text' && session && typeof msg.text === 'string') {
-        const trimmed = msg.text.trim();
-        if (!trimmed) return;
-        try {
-          session.sendClientContent({
-            turns: [{ role: 'user', parts: [{ text: trimmed }] }],
-            turnComplete: true,
-          });
-        } catch (err) {
-          console.error('[Live API Text Send Failed]', err);
-          sendJson(ws, {
-            type: 'error',
-            message: 'Unable to send text message to the Live session.',
-          });
-        }
-        return;
-      }
-
-      if (msg.type === 'context' && session && typeof msg.context === 'string') {
-        try {
-          if (typeof session.sendContextUpdate === 'function') {
-            session.sendContextUpdate({
-              systemInstruction: buildSystemInstruction(msg.context),
-            });
+            (event) => {
+              if (event.type === 'ready') {
+                ready = true;
+                begin();
+              } else sendJson(ws, event);
+            }
+          );
+          // The listener may have hung up while the line was opening.
+          if (ws.readyState !== WebSocket.OPEN) {
+            opened.close();
+            return;
           }
-        } catch {
-          // Non-fatal if mid-session context update is unsupported in a given state
+          session = opened;
+          begin();
+        } else if (msg.type === 'stop') {
+          closeSession();
+          sendJson(ws, { type: 'closed' });
+        } else if (!session) {
+          return;
+        } else if (msg.type === 'audio' && msg.data) {
+          session.audio(msg.data);
+        } else if (msg.type === 'text' && msg.text?.trim()) {
+          session.text(msg.text.trim());
+        } else if (msg.type === 'context') {
+          session.instruct(buildInstructions(role, style, msg.context));
+        } else if (msg.type === 'tool_response' && msg.functionResponses) {
+          session.toolResults(msg.functionResponses);
         }
-        return;
-      }
-
-      if (
-        msg.type === 'tool_response' &&
-        session &&
-        Array.isArray(msg.functionResponses)
-      ) {
-        try {
-          session.sendToolResponse({
-            functionResponses: msg.functionResponses,
-          });
-        } catch (err) {
-          console.error('[Live API Tool Response Failed]', err);
-        }
-        return;
-      }
-
-      if (msg.type === 'stop') {
-        closeSession();
-        sendJson(ws, { type: 'closed', code: 1000, reason: 'Session stopped.' });
+      } catch (err) {
+        const message = (err as Error).message;
+        console.error('[Voice]', msg.type, message);
+        sendJson(ws, { type: 'error', message });
       }
     });
 
-    ws.on('close', () => {
-      isClosing = true;
-      closeSession();
-    });
-
-    ws.on('error', () => {
-      isClosing = true;
-      closeSession();
-    });
+    ws.on('close', closeSession);
+    ws.on('error', closeSession);
   });
 
   return server;
