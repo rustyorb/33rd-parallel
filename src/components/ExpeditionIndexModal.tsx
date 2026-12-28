@@ -25,6 +25,7 @@ import {
   formatDecimalCoords,
   isInsideBand,
 } from '../utils/geoMath';
+import { richText } from '../utils/richText';
 
 interface ExpeditionIndexModalProps {
   mode: 'index' | 'search';
@@ -269,7 +270,7 @@ export const ExpeditionIndexModal: React.FC<ExpeditionIndexModalProps> = ({
                       </div>
 
                       <p className="text-xs text-slate-400 leading-relaxed line-clamp-2">
-                        {site.wtfHook}
+                        {richText(site.wtfHook)}
                       </p>
                     </div>
 

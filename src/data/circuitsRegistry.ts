@@ -35,7 +35,7 @@ import {
   OCCULT_ARCS,
   OCCULT_SITES,
 } from './leyAndOccultData';
-import { PARALLEL_33_SITES } from './parallel33Sites';
+import { PARALLEL_33_SITES as RAW_PARALLEL_33_SITES } from './parallel33Sites';
 import {
   DRAGON_LINE_ARCS,
   DRAGON_LINE_SITES,
@@ -49,13 +49,40 @@ import {
   UAP_SITES,
 } from './uapAndPowerData';
 
+/** Entries written twice for one place, by the id of the entry that stays. */
+const SAME_ENTRY: Record<string, string> = {
+  'p33-ctesiphon-taq-kasra': 'taq-kasra',
+  'p33-isfahan-naqsh-e-jahan': 'isfahan-naqsh-e-jahan',
+  'p33-key-monastery-spiti': 'key-monastery',
+  'p33-hashima-gunkanjima': 'hashima-island',
+  'triad-vatican-obelisk-circus': 'triad-vatican-city',
+};
+
+/** Folds a second entry for the same place into the first, keeping both texts. */
+function foldRepeats(sites: AtlasSite[]): AtlasSite[] {
+  return sites
+    .filter((s) => !SAME_ENTRY[s.id])
+    .map((site) => {
+      const twin = sites.find((s) => SAME_ENTRY[s.id] === site.id);
+      if (!twin) return site;
+      const labels = new Set(site.facts.map((f) => f.label));
+      return {
+        ...site,
+        esotericTransmission: `${site.esotericTransmission}\n\n${twin.esotericTransmission}`,
+        correspondences: [...new Set([...site.correspondences, ...twin.correspondences])],
+        facts: [...site.facts, ...twin.facts.filter((f) => !labels.has(f.label))],
+      };
+    });
+}
+
 function mergeCircuitSites(...groups: AtlasSite[][]): AtlasSite[] {
-  return groups.flat().map((site, idx) => ({
+  return foldRepeats(groups.flat()).map((site, idx) => ({
     ...site,
     stopNumber: idx + 1,
   }));
 }
 
+const PARALLEL_33_SITES = mergeCircuitSites(RAW_PARALLEL_33_SITES);
 const ALL_UAP_SITES = mergeCircuitSites(
   UAP_SITES,
   BONUS_UAP_SITES,

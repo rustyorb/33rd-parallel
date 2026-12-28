@@ -1223,12 +1223,12 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
           <button
             onClick={handleSwitchTo3D}
             disabled={!HAS_GOOGLE}
-            className={`disabled:opacity-40 disabled:pointer-events-none flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               renderMode === '3d' && !map3dError
                 ? 'bg-[#d4a359] text-[#090d14]'
                 : 'text-slate-300 hover:text-white hover:bg-white/10'
             }`}
-            title="Google photorealistic 3D"
+            title={HAS_GOOGLE ? 'Google photorealistic 3D' : 'Needs a Google Maps key in .env'}
           >
             <Globe className="w-3.5 h-3.5" />
             {map3dError ? 'Retry 3D' : 'Google 3D'}
@@ -1237,12 +1237,12 @@ export const SurfaceExplorer: React.FC<SurfaceExplorerProps> = ({
           <button
             onClick={() => onRenderModeChange('2d')}
             disabled={!HAS_GOOGLE}
-            className={`disabled:opacity-40 disabled:pointer-events-none flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               renderMode === '2d' || (renderMode === '3d' && map3dError)
                 ? 'bg-[#d4a359] text-[#090d14]'
                 : 'text-slate-300 hover:text-white hover:bg-white/10'
             }`}
-            title="Top-down Google Satellite imagery"
+            title={HAS_GOOGLE ? 'Top-down Google Satellite imagery' : 'Needs a Google Maps key in .env'}
           >
             <MapIcon className="w-3.5 h-3.5" />
             2D Satellite
