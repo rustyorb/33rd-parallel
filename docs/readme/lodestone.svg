@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-label="How Lodestone works: two places fix one great circle, every place within 50 km of it counts, and the circle that passes the most places wins.">
+  <style>
+    .cap{font:600 25px Georgia,'Times New Roman',serif;fill:#f7f2e8}
+    .sub{font:16px 'Segoe UI',Helvetica,Arial,sans-serif;fill:#9aa6b8}
+    .draw{stroke-dasharray:260;animation:draw 6s ease-in-out infinite}
+    .band{animation:band 6s ease-in-out infinite}
+    .run{offset-path:path('M-92,-10 Q0,95 88,-30');animation:run 4s linear infinite}
+    @keyframes draw{0%{stroke-dashoffset:260}35%,100%{stroke-dashoffset:0}}
+    @keyframes band{0%,10%{opacity:0}40%,100%{opacity:.3}}
+    @keyframes run{from{offset-distance:0%}to{offset-distance:100%}}
+    @media (prefers-reduced-motion:reduce){.draw,.band,.run{animation:none}.run{offset-distance:60%}}
+  </style>
+  <defs>
+    <radialGradient id="globe" cx=".68" cy=".35" r=".8">
+      <stop offset="0" stop-color="#1c3a5e"/><stop offset=".55" stop-color="#0c1829"/><stop offset="1" stop-color="#070b14"/>
+    </radialGradient>
+    <g id="earth">
+      <circle r="104" fill="none" stroke="#3f7fd0" stroke-opacity=".35" stroke-width="7"/>
+      <circle r="100" fill="url(#globe)" stroke="#4f8fe0" stroke-opacity=".6"/>
+      <g fill="none" stroke="#6f8bb0" stroke-opacity=".22">
+        <ellipse rx="38" ry="100"/><ellipse rx="76" ry="100"/><path d="M0-100V100M-100 0H100M-87-50H87M-87 50H87"/>
+      </g>
+    </g>
+    <clipPath id="disc"><circle r="100"/></clipPath>
+  </defs>
+  <rect width="1200" height="400" rx="18" fill="#090d16"/>
+  <rect x=".5" y=".5" width="1199" height="399" rx="17.5" fill="none" stroke="#d4a359" stroke-opacity=".3"/>
+
+  <g transform="translate(210 160)">
+    <use href="#earth"/>
+    <path class="draw" d="M-92-10Q0 95 88-30" fill="none" stroke="#ffe9b0" stroke-width="3"/>
+    <circle cx="-55" cy="23" r="7" fill="#e8b959"/><circle cx="44" cy="18" r="7" fill="#e8b959"/>
+  </g>
+  <g transform="translate(600 160)">
+    <use href="#earth"/>
+    <path clip-path="url(#disc)" class="band" d="M-92-10Q0 95 88-30" fill="none" stroke="#e8b959" stroke-width="26" opacity=".3"/>
+    <path d="M-92-10Q0 95 88-30" fill="none" stroke="#ffe9b0" stroke-width="2"/>
+    <g fill="#5c6a80"><circle cx="-30" cy="-42" r="5"/><circle cx="24" cy="-60" r="5"/><circle cx="36" cy="72" r="5"/><circle cx="-62" cy="-28" r="5"/><circle cx="10" cy="-8" r="5"/></g>
+    <circle cx="-55" cy="23" r="7" fill="#e8b959"/><circle cx="-19" cy="41" r="6" fill="#38b2e8"/><circle cx="8" cy="32" r="6" fill="#2fbf8f"/><circle cx="44" cy="18" r="7" fill="#e8b959"/><circle cx="70" cy="-4" r="6" fill="#a78bfa"/>
+  </g>
+  <g transform="translate(990 160)">
+    <use href="#earth"/>
+    <g fill="none" stroke="#e8b959" stroke-opacity=".28" stroke-width="1.6"><path d="M-80-58Q10-30 60 78"/><path d="M-98 12Q0-70 92 34"/><path d="M-40 90Q-10 0 66-74"/></g>
+    <path d="M-92-10Q0 95 88-30" fill="none" stroke="#ffe9b0" stroke-width="3.4"/>
+    <circle cx="-55" cy="23" r="6" fill="#e8b959"/><circle cx="-19" cy="37" r="6" fill="#38b2e8"/><circle cx="8" cy="36" r="6" fill="#2fbf8f"/><circle cx="44" cy="18" r="6" fill="#e8b959"/><circle cx="70" cy="-7" r="6" fill="#a78bfa"/>
+    <circle class="run" r="8" fill="#fff" stroke="#e8b959" stroke-width="3"/>
+  </g>
+
+  <g text-anchor="middle">
+    <text class="cap" x="210" y="318">Two places fix one circle</text>
+    <text class="sub" x="210" y="346">Every pair of sites in the atlas</text>
+    <text class="sub" x="210" y="367">gets its own line around the Earth</text>
+    <text class="cap" x="600" y="318">Everything near it counts</text>
+    <text class="sub" x="600" y="346">Within 50 km by default,</text>
+    <text class="sub" x="600" y="367">and you set the width</text>
+    <text class="cap" x="990" y="318">The busiest line wins</text>
+    <text class="sub" x="990" y="346">Ranked by places passed,</text>
+    <text class="sub" x="990" y="367">then played as music</text>
+  </g>
+</svg>
