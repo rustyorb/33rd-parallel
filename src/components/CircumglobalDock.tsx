@@ -1,11 +1,12 @@
-import React from 'react';
-import { ChevronDown, ChevronUp, Compass, Search } from 'lucide-react';
+import React, { useState } from 'react';
+import { ChevronDown, ChevronUp, Compass, Search, Sun } from 'lucide-react';
 import { AtlasSite, CATEGORY_META, CircuitMeta } from '../types/atlas';
 import {
   BAND_CENTER_LAT,
   PARALLEL_33_CIRCUMFERENCE_KM,
   lngToStripPercent,
 } from '../utils/geoMath';
+import { NightBand, SunClock } from './SunClock';
 
 interface CircumglobalDockProps {
   activeCircuit: CircuitMeta;
@@ -17,6 +18,9 @@ interface CircumglobalDockProps {
   onSelectSite: (site: AtlasSite) => void;
   onJumpToLongitude: (lat: number, lng: number) => void;
   onOpenSearch: () => void;
+  sunDate: Date;
+  sunLive: boolean;
+  onSunDateChange: (date: Date | null) => void;
 }
 
 // Major landmass spans along 33°N for the Parallel 33 circumglobal strip
@@ -52,7 +56,11 @@ export const CircumglobalDock: React.FC<CircumglobalDockProps> = ({
   onSelectSite,
   onJumpToLongitude,
   onOpenSearch,
+  sunDate,
+  sunLive,
+  onSunDateChange,
 }) => {
+  const [sunOpen, setSunOpen] = useState(false);
   const visitedSet = new Set(visitedIds);
   const needlePct = lngToStripPercent(currentLng);
   const isBand33 = activeCircuit.restrictToBand33;
@@ -67,7 +75,7 @@ export const CircumglobalDock: React.FC<CircumglobalDockProps> = ({
 
   return (
     <div
-      className="fixed left-1/2 -translate-x-1/2 z-30 transition-transform duration-300"
+      className="fixed left-1/2 z-30 transition-transform duration-300"
       style={{
         bottom: 16,
         width: 'min(920px, 94vw)',
@@ -135,6 +143,15 @@ export const CircumglobalDock: React.FC<CircumglobalDockProps> = ({
 
           <div className="flex items-center gap-2 shrink-0">
             <button
+              onClick={() => setSunOpen((v) => !v)}
+              aria-expanded={sunOpen}
+              title="Move the sun to another hour or season"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-white/12 bg-white/[0.04] text-[11px] text-slate-300 hover:text-white hover:border-[#d4a359]/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Sun className="w-3 h-3 text-[#f0b765]" />
+              Move the sun
+            </button>
+            <button
               onClick={onOpenSearch}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-white/12 bg-white/[0.04] text-[11px] text-slate-300 hover:text-white hover:border-[#d4a359]/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -201,6 +218,8 @@ export const CircumglobalDock: React.FC<CircumglobalDockProps> = ({
             </>
           )}
 
+          <NightBand date={sunDate} />
+
           {/* Active camera longitude needle */}
           <div
             className="pointer-events-none absolute top-0 bottom-0 w-0.5"
@@ -258,6 +277,15 @@ export const CircumglobalDock: React.FC<CircumglobalDockProps> = ({
           <span>120°E</span>
           <span>180°E</span>
         </div>
+
+        <SunClock
+          date={sunDate}
+          live={sunLive}
+          open={sunOpen}
+          sites={activeCircuit.sites}
+          onChange={onSunDateChange}
+          onSelectSite={onSelectSite}
+        />
       </div>
     </div>
   );

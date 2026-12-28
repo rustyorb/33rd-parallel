@@ -6,11 +6,15 @@ import {
   ExternalLink,
   Eye,
   MapPin,
+  Magnet,
   Orbit,
   PanelRightClose,
   PanelRightOpen,
+  Square,
+  Volume2,
   X,
 } from 'lucide-react';
+import { HAS_GOOGLE } from '../config';
 import { describeCorridorLocation } from '../data/worldCoastlines';
 import { LiveLocationIntel } from '../hooks/useLiveLocationIntel';
 import { AtlasSite, CATEGORY_META, CircuitMeta } from '../types/atlas';
@@ -21,6 +25,7 @@ import {
   offsetFrom33Km,
   solarOffsetLabel,
 } from '../utils/geoMath';
+import { dawnDusk, subsolarPoint, sunriseBearing } from '../utils/sun';
 
 interface DossierPanelProps {
   activeCircuit: CircuitMeta;
@@ -39,6 +44,11 @@ interface DossierPanelProps {
   onNextStop: () => void;
   onPrevStop: () => void;
   onSelectNearbyPlace: (lat: number, lng: number, name: string) => void;
+  sunDate: Date;
+  canNarrate: boolean;
+  narrating: boolean;
+  onToggleNarration: () => void;
+  onFindLines: () => void;
 }
 
 /**
@@ -83,6 +93,11 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
   onNextStop,
   onPrevStop,
   onSelectNearbyPlace,
+  sunDate,
+  canNarrate,
+  narrating,
+  onToggleNarration,
+  onFindLines,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -117,6 +132,8 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
     );
   }
 
+  const daylight = dawnDusk(lat, sunDate);
+  const sunrise = sunriseBearing(lat, subsolarPoint(sunDate).lat);
   const offset = offsetFrom33Km(lat);
   const sector = describeCorridorLocation(lat, lng);
   const circuitSites = activeCircuit.sites;
@@ -144,7 +161,7 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
   return (
     <aside
       aria-label="Location Field Dossier"
-      className="fixed top-20 right-5 bottom-28 z-20 w-[min(420px,calc(100vw-2.5rem))] flex flex-col rounded-xl border border-white/12 bg-[#090d16]/95 shadow-2xl overflow-hidden"
+      className="fixed top-20 right-5 bottom-[var(--dock)] z-20 w-[min(420px,calc(100vw-2.5rem))] flex flex-col rounded-xl border border-white/12 bg-[#090d16]/95 shadow-2xl overflow-hidden"
     >
       {/* Dossier Header */}
       <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-white/10">
@@ -244,6 +261,25 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
                 : activeCircuit.shortLabel}
             </div>
           </div>
+          {!HAS_GOOGLE && (
+            <>
+              <div>
+                <div className="text-[11px] text-slate-500">Daylight</div>
+                <div className="font-mono-tabular text-[#ece8df] mt-0.5">
+                  {daylight
+                    ? `${Math.floor(daylight.dayHours)} h ${Math.round((daylight.dayHours % 1) * 60)} min`
+                    : 'Sun does not rise and set'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">Sunrise bearing</div>
+                <div className="font-mono-tabular text-[#ece8df] mt-0.5">
+                  {sunrise === null ? 'None' : `${sunrise.toFixed(1)}°`}
+                </div>
+              </div>
+            </>
+          )}
+          {HAS_GOOGLE && (<>
           <div>
             <div className="text-[11px] text-slate-500">
               Live Google Elevation
@@ -276,6 +312,7 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
               )}
             </div>
           </div>
+          </>)}
         </div>
 
         {/* Live Google Maps Photo (when returned by Places API New) */}
@@ -332,6 +369,31 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
             </button>
           )}
         </div>
+
+        {activeSite && (
+          <div className="flex items-center gap-2 !mt-2">
+            {canNarrate && (
+              <button
+                onClick={onToggleNarration}
+                className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-white/15 bg-white/5 text-xs font-medium text-[#ece8df] hover:border-[#d4a359]/60 transition-colors cursor-pointer"
+              >
+                {narrating ? (
+                  <Square className="w-3 h-3 text-[#e8b959]" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5 text-[#e8b959]" />
+                )}
+                {narrating ? 'Stop reading' : 'Read aloud'}
+              </button>
+            )}
+            <button
+              onClick={onFindLines}
+              className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-white/15 bg-white/5 text-xs font-medium text-[#ece8df] hover:border-[#d4a359]/60 transition-colors cursor-pointer"
+            >
+              <Magnet className="w-3.5 h-3.5 text-[#e8b959]" />
+              Lines through here
+            </button>
+          </div>
+        )}
 
         {/* Curated Initiatic Dossier & Esoteric Transmission */}
         {activeSite ? (
@@ -407,8 +469,9 @@ export const DossierPanel: React.FC<DossierPanelProps> = ({
                   Live Planetary Probe · {solarOffsetLabel(lng)}
                 </div>
                 <p className="text-[13.5px] leading-relaxed text-slate-300">
-                  Inspecting live Google Maps elevation, Street View capture,
-                  and nearby landmarks at this coordinate. Select any numbered
+                  {HAS_GOOGLE &&
+                    'Inspecting live Google Maps elevation, Street View capture, and nearby landmarks at this coordinate. '}
+                  Select any numbered
                   pin or step through the circuit below to open its full
                   Initiate’s Briefing.
                 </p>
